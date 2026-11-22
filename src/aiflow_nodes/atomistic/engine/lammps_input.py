@@ -184,7 +184,7 @@ def LammpsThermo(
 def LammpsEnsemble(
     io_bundle: LammpsIOBundle,
     temperature: float | None = None,
-    pressure: float | None = None,
+    pressure: float | list[float | None] | None = None,
     temperature_damping: float | None = None,
     pressure_damping: float | None = None,
     langevin: bool | None = None,
@@ -203,7 +203,11 @@ def LammpsEnsemble(
 
     `ensemble` picks the integrator explicitly. Left as None it follows from
     the resolved values:
-    - pressure set                   → NPT (isotropic)
+    - pressure set                   → NPT: isotropic for a scalar; for a list
+                                       (xx, yy, zz, xy, xz, yz, None = free)
+                                       each given cell component is
+                                       barostatted on its own.  Shear
+                                       components need a triclinic box.
     - temperature set, pressure None → NVT
     - both None                      → NVE
     - langevin=True                  → NVE+Langevin (NVT) or NPH+Langevin (NPT)
@@ -250,12 +254,21 @@ def LammpsEnsemble(
     t_damp = temperature_damping * conversions["time"]
     p_damp = pressure_damping * conversions["time"]
 
-    t = p = None
+    t = barostat = None
     if ensemble == "nve":
         mode = "nve"
     elif ensemble == "npt":
         t = temperature * conversions["temperature"]
-        p = pressure * conversions["pressure"]
+        if isinstance(pressure, (list, tuple)):
+            # xx, yy, zz, xy, xz, yz; None leaves that component free.
+            barostat = " ".join(
+                f"{axis} {v * conversions['pressure']} {v * conversions['pressure']} {p_damp}"
+                for axis, v in zip(("x", "y", "z", "xy", "xz", "yz"), pressure)
+                if v is not None
+            )
+        else:
+            p = pressure * conversions["pressure"]
+            barostat = f"iso {p} {p} {p_damp}"
         mode = "nph_langevin" if langevin else "npt"
     else:
         t = temperature * conversions["temperature"]
@@ -267,9 +280,8 @@ def LammpsEnsemble(
         "ensemble.j2",
         mode=mode,
         t=t,
-        p=p,
+        barostat=barostat,
         t_damp=t_damp,
-        p_damp=p_damp,
         seed=seed,
     )
     return ensemble, fix_ids

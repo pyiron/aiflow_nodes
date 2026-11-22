@@ -115,7 +115,9 @@ class InputCalcMD:
     n_print_force: int | None = (
         None  # electrode-force sampling interval; None follows n_print.  Kept separate because a force sample is a few bytes and a trajectory frame is ~200 kB
     )
-    pressure: float | None = None
+    pressure: float | list[float | None] | None = (
+        None  # GPa; a scalar is isotropic, a list (xx, yy, zz, xy, xz, yz; None = free) barostats each component, e.g. [0.0] * 6 for a monoclinic cell
+    )
     time_step: float = 1.0
     temperature_damping_timescale: float | None = 100.0
     pressure_damping_timescale: float | None = 1000.0

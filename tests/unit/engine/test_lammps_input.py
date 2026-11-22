@@ -328,6 +328,46 @@ class TestLammpsEnsemble(unittest.TestCase):
         )
         self.assertIn("fix ensemble all nvt", block)
 
+    def test_per_component_pressure_couples_each_given_component(self):
+        """A pressure list (xx, yy, zz, xy, xz, yz; None = free) barostats each
+        given component on its own — what a monoclinic cell needs — through
+        both the modular block and CreateLammpsMDInput."""
+        from aiflow_nodes.atomistic.engine.lammps import (
+            CreateLammpsMDInput,
+            CreateLammpsStructure,
+        )
+
+        conversions = LAMMPS_UNIT_CONVERSIONS["metal"]
+        p = 1.0 * conversions["pressure"]
+        p_damp = 1000.0 * conversions["time"]
+        pressure = [1.0, 1.0, 1.0, None, 1.0, None]
+        expected = f"x {p} {p} {p_damp} y {p} {p} {p_damp} z {p} {p} {p_damp} xz {p} {p} {p_damp}"
+
+        block, _ = LammpsEnsemble._original_func(
+            io_bundle=_bundle(_md(pressure=pressure))
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            io_bundle = CreateLammpsStructure._original_func(
+                structure=bulk("Al", cubic=True),
+                potential=AL_POTENTIAL,
+                working_directory=tmp,
+                resource_path=RESOURCE_PATH,
+            )
+            script = CreateLammpsMDInput._original_func(
+                io_bundle=io_bundle, calc_dataclass=_md(pressure=pressure)
+            ).lammps_input_string
+
+        for text in (block, script):
+            self.assertIn(expected, text)
+            self.assertNotIn(" iso ", text)
+
+    def test_per_component_pressure_with_langevin_uses_nph(self):
+        block, fix_ids = LammpsEnsemble._original_func(
+            io_bundle=_bundle(_md(pressure=[0.0, 0.0, 0.0], langevin=True))
+        )
+        self.assertIn("fix ensemble all nph x 0.0 0.0", block)
+        self.assertEqual(fix_ids, ["ensemble", "langevin"])
+
     def test_npt_without_pressure_raises(self):
         with self.assertRaises(ValueError):
             LammpsEnsemble._original_func(io_bundle=_bundle(), ensemble="npt")
