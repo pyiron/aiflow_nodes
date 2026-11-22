@@ -13,7 +13,6 @@ from aiflow_nodes.atomistic.property.sampling import (
     PlotDftConvergence,
     PlotFepDiagnostics,
     SelectUncorrelatedSnapshots,
-    _fep_report,
 )
 
 KB = 8.617333262e-5  # eV/K
@@ -247,24 +246,89 @@ class TestPlotDftConvergenceSingleSeries(unittest.TestCase):
 
 
 class TestFepReport(unittest.TestCase):
-    beta = 1.0 / (KB * 300.0)
+    """The verdict banner of ``PlotFepDiagnostics``."""
+
+    @staticmethod
+    def _banner(du):
+        import matplotlib
+
+        matplotlib.use("Agg")
+        du = np.asarray(du, dtype=float)
+        # pylint: disable-next=no-value-for-parameter  # a node call, not the bare function
+        fig = PlotFepDiagnostics().func(
+            e_reference=np.zeros(len(du)), e_target=du, temperature=300.0
+        )
+        return " ".join(t.get_text() for t in fig.texts)
 
     def test_narrow_spread_is_converged(self):
         du = -3.0 + np.random.default_rng(0).normal(scale=0.01, size=100)
-        self.assertEqual(_fep_report(du, self.beta)[0], "CONVERGED")
+        self.assertIn("FEP verdict: CONVERGED", self._banner(du))
 
     def test_wide_spread_fails(self):
         du = -3.0 + np.random.default_rng(0).normal(scale=0.5, size=100)
-        status, lines = _fep_report(du, self.beta)
-        self.assertEqual(status, "FAILED")
-        self.assertTrue(any("Do not use" in line for line in lines))
+        banner = self._banner(du)
+        self.assertIn("FEP verdict: FAILED", banner)
+        self.assertIn("Do not use", banner)
 
     def test_early_outliers_flag_equilibration(self):
         du = -3.0 + np.random.default_rng(0).normal(scale=0.005, size=100)
         du[:10] += 0.1
-        status, lines = _fep_report(du, self.beta)
-        self.assertNotEqual(status, "CONVERGED")
-        self.assertTrue(any("equilibrat" in line for line in lines))
+        banner = self._banner(du)
+        self.assertNotIn("CONVERGED", banner)
+        self.assertIn("equilibrat", banner)
+
+    def test_missing_temperature_is_named(self):
+        # pylint: disable-next=no-value-for-parameter  # a node call, not the bare function
+        with self.assertRaisesRegex(ValueError, "temperature"):
+            PlotFepDiagnostics().func(
+                e_reference=[0.0, 1.0], e_target=[0.0, 1.0], temperature=None
+            )
+
+
+class TestNodesAreSelfContained(unittest.TestCase):
+    """A node restored from its stored source runs without the module's globals.
+
+    The database rebuilds a node by exec'ing its source in a namespace that has
+    only aiflow's decorators, so module-level imports, constants and helpers are
+    missing there.
+    """
+
+    @staticmethod
+    def _rebuilt(node_class):
+        from aiflow.core.graph_to_workflow import _get_node_source
+        from aiflow.core.node import create_node_from_source
+
+        node = node_class()
+        node_rebuilt, error = create_node_from_source(
+            _get_node_source(node), type(node).__name__
+        )
+        assert node_rebuilt is not None, error
+        return node_rebuilt
+
+    def test_fep_nodes_run_from_stored_source(self):
+        import matplotlib
+
+        matplotlib.use("Agg")
+        rng = np.random.default_rng(0)
+        e_ref = rng.normal(size=30)
+        e_target = e_ref - 3.0 + rng.normal(scale=0.02, size=30)
+        out = self._rebuilt(FreeEnergyPerturbation).func(
+            e_reference=e_ref, e_target=e_target, temperature=300.0
+        )
+        self.assertAlmostEqual(out[0], -3.0, places=1)
+        fig = self._rebuilt(PlotFepDiagnostics).func(
+            e_reference=e_ref, e_target=e_target, temperature=300.0
+        )
+        self.assertIn("FEP verdict", " ".join(t.get_text() for t in fig.texts))
+
+    def test_snapshot_and_grid_nodes_run_from_stored_source(self):
+        md = _md_output(np.linspace(0, 1, 20))
+        snapshots = self._rebuilt(SelectUncorrelatedSnapshots).func(
+            md_output=md, n_snapshots=3
+        )[0]
+        self.assertGreaterEqual(len(snapshots), 2)
+        grid = self._rebuilt(ConvergenceGrid).func(snapshots=snapshots, n_configs=2)
+        self.assertEqual(len(grid), 2 * 5)
 
 
 def _atoms_list(n):
@@ -303,6 +367,29 @@ class TestConvergenceGrid(unittest.TestCase):
         self.assertEqual({g[2] for g in cut}, {"3 3 3"})
         kpt = self._grid("kpoints")
         self.assertEqual({g[1] for g in kpt}, {500.0})
+
+    def test_base_energy_cutoff_moves_only_the_kpoints_series(self):
+        # pylint: disable-next=no-value-for-parameter  # a node call, not the bare function
+        def settings(base_e):
+            grid = ConvergenceGrid().func(
+                snapshots=_atoms_list(10),
+                energy_cutoffs=[400.0, 500.0, 600.0],
+                kpoints_list=["2 2 2", "3 3 3", "4 4 4"],
+                base_energy_cutoff=base_e,
+                base_kpoints="3 3 3",
+                n_configs=1,
+            )
+            return [(e, k) for _, e, k in grid]
+
+        low, high = settings(500.0), settings(600.0)
+        self.assertEqual(low[:3], high[:3])  # the cutoff series is the same
+        self.assertNotEqual(low, high)  # the k-mesh series moved with the base
+        self.assertEqual({e for e, _ in high[3:]}, {600.0})
+
+    def test_inputs_have_defaults(self):
+        # pylint: disable-next=no-value-for-parameter  # a node call, not the bare function
+        grid = ConvergenceGrid().func(snapshots=_atoms_list(5), n_configs=1)
+        self.assertEqual(len(grid), 5)
 
     def test_unknown_mode_raises(self):
         with self.assertRaises(ValueError):

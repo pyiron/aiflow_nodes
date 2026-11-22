@@ -6,34 +6,11 @@ reference and a target model on those configurations into the free-energy
 difference between the two models (e.g. an interatomic potential and DFT).
 """
 
-import textwrap
 from typing import Literal
 
-import numpy as np
 from aiflow.core import as_function_node
 
 from aiflow_nodes.atomistic.calculator.data import OutputCalcMD
-
-KB_EV_PER_K = 8.617333262e-5
-
-
-def _statistical_inefficiency(x, mintime: int = 3) -> float:
-    """g = 1 + 2 sum_t (1 - t/N) C(t), summed until C(t) first drops to zero
-    after ``mintime`` (the estimator of pymbar's ``statistical_inefficiency``)."""
-    x = np.asarray(x, dtype=float)
-    n = len(x)
-    dx = x - x.mean()
-    var = dx.var()
-    if n < 3 or var == 0:
-        return 1.0
-    f = np.fft.rfft(dx, 2 * n)
-    acov = np.fft.irfft(f * np.conj(f))[:n]
-    lags = np.arange(1, n - 1)
-    c = acov[1 : n - 1] / (var * (n - lags))
-    stop = np.nonzero((c <= 0) & (lags > mintime))[0]
-    end = stop[0] if len(stop) else len(lags)
-    g = 1.0 + 2.0 * np.sum(c[:end] * (1.0 - lags[:end] / n))
-    return max(float(g), 1.0)
 
 
 @as_function_node
@@ -79,7 +56,26 @@ def SelectUncorrelatedSnapshots(
     n_discarded : int
         Frames dropped as equilibration.
     """
+    import numpy as np
     from ase import Atoms
+
+    def _statistical_inefficiency(x, mintime: int = 3) -> float:
+        """g = 1 + 2 sum_t (1 - t/N) C(t), summed until C(t) first drops to zero
+        after ``mintime`` (the estimator of pymbar's ``statistical_inefficiency``)."""
+        x = np.asarray(x, dtype=float)
+        n = len(x)
+        dx = x - x.mean()
+        var = dx.var()
+        if n < 3 or var == 0:
+            return 1.0
+        f = np.fft.rfft(dx, 2 * n)
+        acov = np.fft.irfft(f * np.conj(f))[:n]
+        lags = np.arange(1, n - 1)
+        c = acov[1 : n - 1] / (var * (n - lags))
+        stop = np.nonzero((c <= 0) & (lags > mintime))[0]
+        end = stop[0] if len(stop) else len(lags)
+        g = 1.0 + 2.0 * np.sum(c[:end] * (1.0 - lags[:end] / n))
+        return max(float(g), 1.0)
 
     energies = np.asarray(md_output.energies_pot, dtype=float)
     positions = np.asarray(md_output.positions)
@@ -203,10 +199,15 @@ def FreeEnergyPerturbation(
     """
     import warnings
 
+    import numpy as np
+
+    kb_ev_per_k = 8.617333262e-5  # Boltzmann constant, eV/K
+    if temperature is None:
+        raise ValueError("temperature (K) is required")
     if np.shape(e_target) != np.shape(e_reference):
         raise ValueError("e_reference and e_target must have the same length")
     du = np.asarray(e_target, dtype=float) - np.asarray(e_reference, dtype=float)
-    beta = 1.0 / (KB_EV_PER_K * temperature)
+    beta = 1.0 / (kb_ev_per_k * temperature)
 
     def exp_average(sample):
         x = -beta * (sample - sample.mean())
@@ -243,10 +244,10 @@ def FreeEnergyPerturbation(
 @as_function_node
 def ConvergenceGrid(
     snapshots: list,
-    energy_cutoffs: list[float],
-    kpoints_list: list[str],
-    base_energy_cutoff: float,
-    base_kpoints: str,
+    energy_cutoffs: list[float] = [400.0, 500.0, 600.0],  # noqa: B006  # never mutated
+    kpoints_list: list[str] = ["2 2 2", "3 3 3", "4 4 4"],  # noqa: B006  # never mutated
+    base_energy_cutoff: float = 500.0,
+    base_kpoints: str = "3 3 3",
     n_configs: int = 3,
     mode: Literal["separate", "energy_cutoff", "kpoints", "full"] = "separate",
 ):
@@ -266,6 +267,13 @@ def ConvergenceGrid(
     ``"full"``
         Every combination of the two lists (``a * b`` settings).
 
+    The base values only anchor the *other* series: ``base_kpoints`` fixes the
+    k-mesh of the cutoff series and ``base_energy_cutoff`` the cutoff of the
+    k-mesh series.  So changing ``base_energy_cutoff`` leaves the cutoff series
+    (the first entries of each snapshot) untouched and moves only the k-mesh
+    series, and in ``"energy_cutoff"`` mode it matters only if it adds a cutoff
+    not in ``energy_cutoffs``.
+
     Feed the result to
     ``IterToDataFrame`` with ``input_label="structure,energy_cutoff,kpoints"``
     and the DataFrame to ``PlotDftConvergence``.
@@ -275,6 +283,8 @@ def ConvergenceGrid(
     grid : list[tuple[Atoms, float, str]]
         One ``(structure, energy_cutoff, kpoints)`` per calculation.
     """
+    import numpy as np
+
     if not 1 <= n_configs <= len(snapshots):
         raise ValueError(f"n_configs must be in 1..{len(snapshots)}, got {n_configs}")
     picks = np.unique(
@@ -320,6 +330,9 @@ def PlotDftConvergence(
     ``base_energy_cutoff`` / ``base_kpoints`` default to the most frequent value
     in the table.
     """
+    import textwrap
+
+    import numpy as np
     import pandas as pd
     from matplotlib import pyplot as plt
 
@@ -426,84 +439,6 @@ def PlotDftConvergence(
     return fig
 
 
-def _fep_report(du, beta):
-    """Verdict and advice on a FEP run from the energy differences ``du`` (eV).
-
-    Returns ``(status, lines)`` with ``status`` one of ``"CONVERGED"``,
-    ``"MARGINAL"`` or ``"FAILED"``.  ``FAILED``: σ(ΔU) > 2 kT or fewer than 10
-    effective snapshots, where the exponential average is dominated by the rare
-    lowest-ΔU snapshots and is biased.  ``MARGINAL``: the estimate is usable but
-    one of the cross-checks (cumulant agreement, flat running estimate,
-    equilibration) is off.
-    """
-    du = np.asarray(du, dtype=float)
-    n = len(du)
-    sigma_kt = beta * du.std(ddof=1) if n > 1 else 0.0
-    w = np.exp(-beta * (du - du.mean()) - np.max(-beta * (du - du.mean())))
-    n_eff = w.sum() ** 2 / np.sum(w**2)
-
-    def exp_average(sample):
-        y = -beta * (sample - sample.mean())
-        top = y.max()
-        return sample.mean() - (top + np.log(np.mean(np.exp(y - top)))) / beta
-
-    dg = exp_average(du)
-    cumulant = du.mean() - beta * du.std(ddof=1) ** 2 / 2 if n > 1 else dg
-    gap_kt = abs(dg - cumulant) * beta
-    k = max(3, n // 10)
-    head, tail = du[:k], du[k:]
-    equilibrated = len(tail) < 3 or abs(head.mean() - tail.mean()) <= 3 * np.sqrt(
-        head.var(ddof=1) / k + tail.var(ddof=1) / len(tail)
-    )
-    third = max(2, n // 3)
-    drift_kt = (
-        abs(exp_average(du) - exp_average(du[:-third])) * beta if n > third else 0.0
-    )
-
-    failed = sigma_kt > 2.0 or n_eff < 10
-    flags = []
-    if failed:
-        flags.append(
-            f"σ(ΔU) = {sigma_kt:.1f} kT and N_eff = {n_eff:.1f} of {n}: the "
-            "exponential average rests on a handful of snapshots and is biased."
-        )
-    if gap_kt > 1.0:
-        flags.append(
-            f"Exponential and cumulant estimates differ by {gap_kt:.1f} kT "
-            "(they agree when the sampling is adequate)."
-        )
-    if drift_kt > 0.5:
-        flags.append(
-            f"Running ΔG still moved {drift_kt:.1f} kT over the last third of the "
-            "snapshots."
-        )
-    if not equilibrated:
-        flags.append(
-            "The first snapshots differ significantly from the rest: the MD "
-            "looks under-equilibrated."
-        )
-
-    status = "FAILED" if failed else ("MARGINAL" if flags else "CONVERGED")
-    advice = []
-    if failed:
-        advice.append(
-            "Do not use ΔG. Use a smaller cell (σ grows as √N), a closer "
-            "reference, or split the path into λ-windows; more snapshots alone "
-            "will not fix poor overlap."
-        )
-    if not equilibrated:
-        advice.append("Discard the early snapshots (raise n_discard) or run longer.")
-    if (gap_kt > 1.0 or drift_kt > 0.5) and not failed:
-        advice.append("Add more uncorrelated snapshots and re-check convergence.")
-    if status == "CONVERGED":
-        advice.append(
-            f"ΔG = {dg:.3f} eV per cell (σ(ΔU) = {sigma_kt:.1f} kT, N_eff = "
-            f"{n_eff:.0f}). A constant energy offset between the models is "
-            "included; it cancels between phases of the same composition."
-        )
-    return status, flags + advice
-
-
 @as_function_node("fig")
 def PlotFepDiagnostics(
     e_reference: list[float],
@@ -527,14 +462,100 @@ def PlotFepDiagnostics(
        the first snapshots should be discarded (raise ``n_discard`` in
        ``SelectUncorrelatedSnapshots``).
     """
+    import textwrap
+
+    import numpy as np
     from matplotlib import pyplot as plt
+
+    kb_ev_per_k = 8.617333262e-5  # Boltzmann constant, eV/K
+    if temperature is None:
+        raise ValueError("temperature (K) is required")
+
+    def _fep_report(du, beta):
+        """Verdict and advice on a FEP run from the energy differences ``du`` (eV).
+
+        Returns ``(status, lines)`` with ``status`` one of ``"CONVERGED"``,
+        ``"MARGINAL"`` or ``"FAILED"``.  ``FAILED``: σ(ΔU) > 2 kT or fewer than 10
+        effective snapshots, where the exponential average is dominated by the rare
+        lowest-ΔU snapshots and is biased.  ``MARGINAL``: the estimate is usable but
+        one of the cross-checks (cumulant agreement, flat running estimate,
+        equilibration) is off.
+        """
+        du = np.asarray(du, dtype=float)
+        n = len(du)
+        sigma_kt = beta * du.std(ddof=1) if n > 1 else 0.0
+        w = np.exp(-beta * (du - du.mean()) - np.max(-beta * (du - du.mean())))
+        n_eff = w.sum() ** 2 / np.sum(w**2)
+
+        def exp_average(sample):
+            y = -beta * (sample - sample.mean())
+            top = y.max()
+            return sample.mean() - (top + np.log(np.mean(np.exp(y - top)))) / beta
+
+        dg = exp_average(du)
+        cumulant = du.mean() - beta * du.std(ddof=1) ** 2 / 2 if n > 1 else dg
+        gap_kt = abs(dg - cumulant) * beta
+        k = max(3, n // 10)
+        head, tail = du[:k], du[k:]
+        equilibrated = len(tail) < 3 or abs(head.mean() - tail.mean()) <= 3 * np.sqrt(
+            head.var(ddof=1) / k + tail.var(ddof=1) / len(tail)
+        )
+        third = max(2, n // 3)
+        drift_kt = (
+            abs(exp_average(du) - exp_average(du[:-third])) * beta if n > third else 0.0
+        )
+
+        failed = sigma_kt > 2.0 or n_eff < 10
+        flags = []
+        if failed:
+            flags.append(
+                f"σ(ΔU) = {sigma_kt:.1f} kT and N_eff = {n_eff:.1f} of {n}: the "
+                "exponential average rests on a handful of snapshots and is biased."
+            )
+        if gap_kt > 1.0:
+            flags.append(
+                f"Exponential and cumulant estimates differ by {gap_kt:.1f} kT "
+                "(they agree when the sampling is adequate)."
+            )
+        if drift_kt > 0.5:
+            flags.append(
+                f"Running ΔG still moved {drift_kt:.1f} kT over the last third of the "
+                "snapshots."
+            )
+        if not equilibrated:
+            flags.append(
+                "The first snapshots differ significantly from the rest: the MD "
+                "looks under-equilibrated."
+            )
+
+        status = "FAILED" if failed else ("MARGINAL" if flags else "CONVERGED")
+        advice = []
+        if failed:
+            advice.append(
+                "Do not use ΔG. Use a smaller cell (σ grows as √N), a closer "
+                "reference, or split the path into λ-windows; more snapshots alone "
+                "will not fix poor overlap."
+            )
+        if not equilibrated:
+            advice.append(
+                "Discard the early snapshots (raise n_discard) or run longer."
+            )
+        if (gap_kt > 1.0 or drift_kt > 0.5) and not failed:
+            advice.append("Add more uncorrelated snapshots and re-check convergence.")
+        if status == "CONVERGED":
+            advice.append(
+                f"ΔG = {dg:.3f} eV per cell (σ(ΔU) = {sigma_kt:.1f} kT, N_eff = "
+                f"{n_eff:.0f}). A constant energy offset between the models is "
+                "included; it cancels between phases of the same composition."
+            )
+        return status, flags + advice
 
     ref = np.asarray(e_reference, dtype=float)
     tgt = np.asarray(e_target, dtype=float)
     if ref.shape != tgt.shape:
         raise ValueError("e_reference and e_target must have the same length")
     du = tgt - ref
-    beta = 1.0 / (KB_EV_PER_K * temperature)
+    beta = 1.0 / (kb_ev_per_k * temperature)
     x = -beta * (du - du.mean())
     weights = np.exp(x - x.max())
     weights /= weights.sum()
