@@ -1,6 +1,5 @@
-from __future__ import annotations
-
 from functools import lru_cache
+from typing import Literal
 
 from aiflow.core import as_function_node
 
@@ -16,14 +15,39 @@ def EMT():
     return out
 
 
+GraceModel = Literal[
+    "GRACE-1L-MP-r6",
+    "GRACE-2L-MP-r5",
+    "GRACE-2L-MP-r6",
+    "GRACE-FS-OAM",
+    "GRACE-1L-OAM",
+    "GRACE-2L-OAM",
+    "GRACE-FS-OMAT",
+    "GRACE-1L-OMAT",
+    "GRACE-2L-OMAT",
+    "GRACE-1L-OMAT-medium-base",
+    "GRACE-1L-OMAT-medium-ft-E",
+    "GRACE-1L-OMAT-medium-ft-AM",
+    "GRACE-1L-OMAT-large-base",
+    "GRACE-1L-OMAT-large-ft-E",
+    "GRACE-1L-OMAT-large-ft-AM",
+    "GRACE-2L-OMAT-medium-base",
+    "GRACE-2L-OMAT-medium-ft-E",
+    "GRACE-2L-OMAT-medium-ft-AM",
+    "GRACE-2L-OMAT-large-base",
+    "GRACE-2L-OMAT-large-ft-E",
+    "GRACE-2L-OMAT-large-ft-AM",
+]
+
+
 @as_function_node("engine")
 @lru_cache
-def GRACE(model: str = "GRACE-FS-OAM", use_symmetry: bool = True):
+def GRACE(model: GraceModel = "GRACE-FS-OAM", use_symmetry: bool = True):
     """Universal Graph Atomic Cluster Expansion models.
 
     Parameters
     ----------
-    model : str, optional
+    model : GraceModel, optional
         Model identifier, default ``"GRACE-FS-OAM"``.
     use_symmetry : bool, optional
         Whether to use symmetry optimizations.

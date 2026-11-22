@@ -267,7 +267,10 @@ def StaticEnergy(
     float
         Potential energy in eV.
     """
-    atoms = _resolve_atoms(structure)
+    # Copy: attaching the calculator to the caller's Atoms would leave e.g. a
+    # GRACE model on it, which cannot be pickled, so any stored output that
+    # holds the structure (an ``IterToDataFrame`` sweep) silently failed to save.
+    atoms = _resolve_atoms(structure).copy()
     atoms.calc = engine.calculator
     energy = atoms.get_potential_energy()
 
