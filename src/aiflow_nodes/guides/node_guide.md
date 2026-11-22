@@ -75,6 +75,12 @@ aiflow_nodes/
                              CalphyMeltingFromTrajectory,
                              CalphySystem, BuildCalphySystem,
                              ApplyTemperatureWindow, …
+    property/sampling.py     SelectUncorrelatedSnapshots (equilibrium MD →
+                             independent frames), CollectEnergies,
+                             FreeEnergyPerturbation, PlotFepDiagnostics,
+                             ConvergenceGrid, PlotDftConvergence
+                             (DFT cutoff/k-mesh check on a few snapshots)
+                             (e.g. potential → DFT ΔG on those frames)
     thermodynamics/landau/   LinePhase, TemperatureLinePhase, IdealSolution,
                              PhasesFromDataFrame, CalcPhaseDiagram,
                              TransitionTemperature, PlotConcPhaseDiagram, …

@@ -1,0 +1,376 @@
+import unittest
+import warnings
+
+import numpy as np
+import pandas as pd
+from ase import Atoms
+
+from aiflow_nodes.atomistic.calculator.data import OutputCalcMD
+from aiflow_nodes.atomistic.property.sampling import (
+    CollectEnergies,
+    ConvergenceGrid,
+    FreeEnergyPerturbation,
+    PlotDftConvergence,
+    PlotFepDiagnostics,
+    SelectUncorrelatedSnapshots,
+    _fep_report,
+)
+
+KB = 8.617333262e-5  # eV/K
+
+
+def _ar1(n, phi, seed=0, sigma=1.0):
+    """AR(1) series x_t = phi x_{t-1} + noise; its statistical inefficiency
+    is (1 + phi) / (1 - phi)."""
+    rng = np.random.default_rng(seed)
+    noise = rng.normal(scale=sigma, size=n)
+    x = np.empty(n)
+    x[0] = noise[0] / np.sqrt(1 - phi**2)
+    for i in range(1, n):
+        x[i] = phi * x[i - 1] + noise[i]
+    return x
+
+
+def _md_output(energies):
+    """An OutputCalcMD for a 2-atom trajectory whose frame k is tagged by k."""
+    n = len(energies)
+    out = OutputCalcMD.pure_dataclass()
+    out.energies_pot = np.asarray(energies)
+    out.steps = np.arange(n) * 10
+    out.temperatures = np.full(n, 300.0)
+    out.species = ["Ni", "Ti"]
+    out.positions = np.zeros((n, 2, 3))
+    out.positions[:, 1, 0] = np.arange(n) * 1e-4
+    out.cells = np.repeat(np.eye(3)[None] * 3.0, n, axis=0)
+    out.cells[:, 0, 1] = np.arange(n) * 1e-5
+    return out
+
+
+def _select(md_output, **kwargs):
+    # pylint: disable-next=no-value-for-parameter  # a node call, not the bare function
+    return SelectUncorrelatedSnapshots().func(md_output=md_output, **kwargs)
+
+
+class TestSelectUncorrelatedSnapshots(unittest.TestCase):
+    def test_statistical_inefficiency_of_an_ar1_series(self):
+        phi = 0.9
+        snapshots, g, _ = _select(_md_output(_ar1(50_000, phi)), n_discard=0)
+        self.assertAlmostEqual(g, (1 + phi) / (1 - phi), delta=0.2 * 19)
+        frames = [a.info["step"] // 10 for a in snapshots]
+        self.assertGreaterEqual(min(np.diff(frames)), int(g))
+
+    def test_uncorrelated_series_keeps_every_frame(self):
+        energies = np.random.default_rng(1).normal(size=2000)
+        snapshots, g, _ = _select(_md_output(energies), n_discard=0)
+        self.assertLess(g, 1.3)
+        self.assertGreater(len(snapshots), 1500)
+
+    def test_detects_and_drops_the_equilibration_transient(self):
+        t = np.arange(20_000)
+        energies = _ar1(len(t), 0.5) + 50.0 * np.exp(-t / 300.0)
+        snapshots, _, n_discarded = _select(_md_output(energies))
+        self.assertGreater(n_discarded, 900)
+        self.assertLess(n_discarded, 10_000)
+        self.assertGreaterEqual(
+            min(a.info["step"] for a in snapshots), 10 * n_discarded
+        )
+
+    def test_an_outlying_first_frame_is_discarded(self):
+        """MD starts from the ideal lattice: frame 0 is far below the rest, and
+        a short relaxation follows.  Neither may end up among the snapshots."""
+        energies = _ar1(200, 0.6, seed=7)
+        energies[0] -= 9.0 * energies.std()
+        energies[1:12] += 3.0 * energies.std()
+        _, _, n_discarded = _select(_md_output(energies))
+        self.assertGreaterEqual(n_discarded, 12)
+
+    def test_explicit_n_discard_is_honoured(self):
+        energies = np.random.default_rng(2).normal(size=1000)
+        snapshots, _, n_discarded = _select(_md_output(energies), n_discard=400)
+        self.assertEqual(n_discarded, 400)
+        self.assertEqual(snapshots[0].info["step"], 4000)
+
+    def test_snapshots_carry_the_frame_they_came_from(self):
+        energies = np.random.default_rng(3).normal(size=500)
+        md = _md_output(energies)
+        snapshots, _, _ = _select(md, n_discard=0)
+        for atoms in snapshots:
+            k = atoms.info["step"] // 10
+            self.assertEqual(atoms.get_chemical_symbols(), ["Ni", "Ti"])
+            np.testing.assert_allclose(atoms.positions, md.positions[k])
+            np.testing.assert_allclose(atoms.cell[:], md.cells[k])
+            self.assertEqual(atoms.info["energy_pot"], energies[k])
+            self.assertEqual(atoms.info["temperature"], 300.0)
+
+    def test_n_snapshots_caps_the_selection_evenly(self):
+        energies = np.random.default_rng(4).normal(size=2000)
+        snapshots, _, _ = _select(_md_output(energies), n_discard=0, n_snapshots=10)
+        self.assertEqual(len(snapshots), 10)
+        frames = [a.info["step"] // 10 for a in snapshots]
+        self.assertGreater(frames[-1], 1800)
+
+    def test_mismatched_energy_and_frame_counts_raise(self):
+        md = _md_output(np.zeros(100))
+        md.energies_pot = np.zeros(99)
+        with self.assertRaises(ValueError):
+            _select(md)
+
+
+def _fep(e_ref, e_target, temperature, **kwargs):
+    # pylint: disable-next=no-value-for-parameter  # a node call, not the bare function
+    return FreeEnergyPerturbation().func(
+        e_reference=e_ref, e_target=e_target, temperature=temperature, **kwargs
+    )
+
+
+class TestFreeEnergyPerturbation(unittest.TestCase):
+    def test_gaussian_energy_difference_matches_second_cumulant(self):
+        temperature = 300.0
+        kt = KB * temperature
+        rng = np.random.default_rng(5)
+        e_ref = rng.normal(scale=10.0, size=200_000)
+        # A large constant offset, as between MEAM and DFT, must not overflow.
+        du = 1000.0 + rng.normal(scale=0.5 * kt, size=e_ref.size)
+        dg, err, dg_cumulant, sigma_kt, ess = _fep(e_ref, e_ref + du, temperature)
+        exact = 1000.0 - (0.5 * kt) ** 2 / (2 * kt)
+        self.assertAlmostEqual(dg, exact, delta=5 * err + 1e-6)
+        self.assertAlmostEqual(dg_cumulant, exact, delta=5 * err + 1e-6)
+        self.assertAlmostEqual(sigma_kt, 0.5, delta=0.01)
+        self.assertGreater(ess, 0.5 * e_ref.size)
+
+    def test_constant_energy_difference_is_exact(self):
+        e_ref = np.linspace(0.0, 1.0, 50)
+        dg, err, dg_cumulant, sigma_kt, ess = _fep(e_ref, e_ref - 2.5, 500.0)
+        self.assertAlmostEqual(dg, -2.5, places=12)
+        self.assertAlmostEqual(dg_cumulant, -2.5, places=12)
+        self.assertAlmostEqual(err, 0.0, places=12)
+        self.assertAlmostEqual(sigma_kt, 0.0, places=12)
+        self.assertAlmostEqual(ess, 50.0)
+
+    def test_warns_when_the_energy_difference_spread_is_large(self):
+        kt = KB * 300.0
+        e_ref = np.zeros(500)
+        du = np.random.default_rng(6).normal(scale=4 * kt, size=500)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            _fep(e_ref, du, 300.0)
+        self.assertTrue(any("kT" in str(w.message) for w in caught))
+
+    def test_mismatched_lengths_raise(self):
+        with self.assertRaises(ValueError):
+            _fep([0.0, 1.0], [0.0], 300.0)
+
+
+class TestGroupSpecies(unittest.TestCase):
+    def test_atoms_are_grouped_by_species_with_matching_positions(self):
+        md = _md_output(np.linspace(0, 1, 20))
+        md.species = ["Ti", "Ni"]
+        grouped = _select(md, n_snapshots=2)[0][0]
+        self.assertEqual(grouped.get_chemical_symbols(), ["Ti", "Ni"])
+
+    def test_interleaved_cell_becomes_blocks(self):
+        n = 6
+        md = _md_output(np.linspace(0, 1, 20))
+        md.positions = np.tile(np.arange(n * 3, dtype=float).reshape(n, 3), (20, 1, 1))
+        md.species = ["Ni", "Ni", "Ti", "Ti", "Ni", "Ti"]
+        snap = _select(md, n_snapshots=2)[0][0]
+        self.assertEqual(snap.get_chemical_symbols(), ["Ni"] * 3 + ["Ti"] * 3)
+        self.assertEqual(
+            snap.positions[:, 0].tolist(), [0.0, 3.0, 12.0, 6.0, 9.0, 15.0]
+        )
+        ungrouped = _select(md, n_snapshots=2, group_species=False)[0][0]
+        self.assertEqual(ungrouped.get_chemical_symbols(), md.species)
+
+
+class TestCollectEnergies(unittest.TestCase):
+    @staticmethod
+    def _snapshots(energies):
+        out = []
+        for e in energies:
+            atoms = Atoms("H2", positions=[[0, 0, 0], [0, 0, 1]])
+            atoms.info["energy_pot"] = e
+            out.append(atoms)
+        return out
+
+    def test_pairs_reference_and_target(self):
+        # pylint: disable-next=no-value-for-parameter  # a node call, not the bare function
+        ref, target = CollectEnergies().func(
+            snapshots=self._snapshots([-1.0, -2.0]),
+            table=pd.DataFrame({"energy": [-1.5, -2.5]}),
+        )
+        self.assertEqual(ref, [-1.0, -2.0])
+        self.assertEqual(target, [-1.5, -2.5])
+
+    def test_length_mismatch_raises(self):
+        with self.assertRaises(ValueError):
+            # pylint: disable-next=no-value-for-parameter  # a node call, not the bare function
+            CollectEnergies().func(
+                snapshots=self._snapshots([-1.0, -2.0]),
+                table=pd.DataFrame({"energy": [-1.5]}),
+            )
+
+
+class TestPlotFepDiagnostics(unittest.TestCase):
+    def test_returns_four_panel_figure(self):
+        import matplotlib
+
+        matplotlib.use("Agg")
+        rng = np.random.default_rng(0)
+        e_ref = rng.normal(size=30)
+        # pylint: disable-next=no-value-for-parameter  # a node call, not the bare function
+        fig = PlotFepDiagnostics().func(
+            e_reference=e_ref,
+            e_target=e_ref + rng.normal(scale=0.05, size=30) - 3.0,
+            temperature=300.0,
+        )
+        self.assertEqual(len(fig.axes), 5)  # four panels plus the twin axis
+
+    def test_mismatched_lengths_raise(self):
+        with self.assertRaises(ValueError):
+            # pylint: disable-next=no-value-for-parameter  # a node call, not the bare function
+            PlotFepDiagnostics().func(
+                e_reference=[0.0, 1.0], e_target=[0.0], temperature=300.0
+            )
+
+
+class TestPlotDftConvergenceSingleSeries(unittest.TestCase):
+    def test_unscanned_parameter_is_tolerated(self):
+        import matplotlib
+
+        matplotlib.use("Agg")
+        table = TestPlotDftConvergence._table(0.0)
+        # pylint: disable-next=no-value-for-parameter  # a node call, not the bare function
+        fig = PlotDftConvergence().func(table=table)
+        self.assertIn(
+            "kpoints not scanned", " ".join(t.get_text() for t in fig.axes[1].texts)
+        )
+
+
+class TestFepReport(unittest.TestCase):
+    beta = 1.0 / (KB * 300.0)
+
+    def test_narrow_spread_is_converged(self):
+        du = -3.0 + np.random.default_rng(0).normal(scale=0.01, size=100)
+        self.assertEqual(_fep_report(du, self.beta)[0], "CONVERGED")
+
+    def test_wide_spread_fails(self):
+        du = -3.0 + np.random.default_rng(0).normal(scale=0.5, size=100)
+        status, lines = _fep_report(du, self.beta)
+        self.assertEqual(status, "FAILED")
+        self.assertTrue(any("Do not use" in line for line in lines))
+
+    def test_early_outliers_flag_equilibration(self):
+        du = -3.0 + np.random.default_rng(0).normal(scale=0.005, size=100)
+        du[:10] += 0.1
+        status, lines = _fep_report(du, self.beta)
+        self.assertNotEqual(status, "CONVERGED")
+        self.assertTrue(any("equilibrat" in line for line in lines))
+
+
+def _atoms_list(n):
+    out = []
+    for i in range(n):
+        atoms = Atoms("H2", positions=[[0, 0, 0], [0, 0, 1]])
+        atoms.info["energy_pot"] = -1.0 + 0.1 * i
+        atoms.info["step"] = 100 * i
+        out.append(atoms)
+    return out
+
+
+class TestConvergenceGrid(unittest.TestCase):
+    @staticmethod
+    def _grid(mode, n_configs=2):
+        # pylint: disable-next=no-value-for-parameter  # a node call, not the bare function
+        return ConvergenceGrid().func(
+            snapshots=_atoms_list(10),
+            energy_cutoffs=[400.0, 500.0, 600.0],
+            kpoints_list=["2 2 2", "3 3 3", "4 4 4"],
+            base_energy_cutoff=500.0,
+            base_kpoints="3 3 3",
+            n_configs=n_configs,
+            mode=mode,
+        )
+
+    def test_modes_set_number_of_calculations(self):
+        # 3 cutoffs + 3 k-meshes share the base: 5 separate, 9 full, 3 per series
+        self.assertEqual(len(self._grid("separate")), 2 * 5)
+        self.assertEqual(len(self._grid("full")), 2 * 9)
+        self.assertEqual(len(self._grid("energy_cutoff")), 2 * 3)
+        self.assertEqual(len(self._grid("kpoints")), 2 * 3)
+
+    def test_single_series_varies_only_that_parameter(self):
+        cut = self._grid("energy_cutoff")
+        self.assertEqual({g[2] for g in cut}, {"3 3 3"})
+        kpt = self._grid("kpoints")
+        self.assertEqual({g[1] for g in kpt}, {500.0})
+
+    def test_unknown_mode_raises(self):
+        with self.assertRaises(ValueError):
+            self._grid("diagonal")
+
+    def test_grid_has_base_once_per_snapshot(self):
+        # pylint: disable-next=no-value-for-parameter  # a node call, not the bare function
+        grid = ConvergenceGrid().func(
+            snapshots=_atoms_list(10),
+            energy_cutoffs=[400.0, 500.0, 600.0],
+            kpoints_list=["2 2 2", "4 4 4"],
+            base_energy_cutoff=500.0,
+            base_kpoints="2 2 2",
+            n_configs=3,
+        )
+        # per snapshot: 400/500/600 at 2 2 2, plus 500 at 4 4 4 (the base is shared)
+        self.assertEqual(len(grid), 3 * 4)
+        self.assertEqual(
+            {round(g[0].info["energy_pot"], 3) for g in grid}, {-1.0, -0.6, -0.1}
+        )
+
+    def test_too_many_configs_raises(self):
+        with self.assertRaises(ValueError):
+            # pylint: disable-next=no-value-for-parameter  # a node call, not the bare function
+            ConvergenceGrid().func(
+                snapshots=_atoms_list(2),
+                energy_cutoffs=[],
+                kpoints_list=[],
+                base_energy_cutoff=400.0,
+                base_kpoints="1 1 1",
+                n_configs=3,
+            )
+
+
+class TestPlotDftConvergence(unittest.TestCase):
+    @staticmethod
+    def _table(shift_at_low_cutoff):
+        snaps = _atoms_list(3)
+        rows = []
+        for i, atoms in enumerate(snaps):
+            for cut in (400.0, 500.0, 600.0):
+                e = atoms.info["energy_pot"] - 3.0
+                if cut == 400.0:
+                    e += shift_at_low_cutoff * (
+                        i - 1
+                    )  # changes the pattern across snapshots
+                rows.append(
+                    {
+                        "structure": atoms,
+                        "energy_cutoff": cut,
+                        "kpoints": "2 2 2",
+                        "energy_last": e,
+                    }
+                )
+        return pd.DataFrame(rows)
+
+    def _verdict(self, shift):
+        import matplotlib
+
+        matplotlib.use("Agg")
+        # pylint: disable-next=no-value-for-parameter  # a node call, not the bare function
+        fig = PlotDftConvergence().func(table=self._table(shift))
+        return " ".join(t.get_text() for t in fig.texts)
+
+    def test_converged_when_pattern_is_unchanged(self):
+        self.assertIn("DFT convergence: CONVERGED", self._verdict(0.0))
+
+    def test_flags_setting_that_changes_the_pattern(self):
+        verdict = self._verdict(0.05)  # 0.05 eV/cell = 25 meV/atom
+        self.assertIn("NOT CONVERGED", verdict)
+        self.assertIn("energy_cutoff = 400.0", verdict)
