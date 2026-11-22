@@ -132,7 +132,7 @@ def poly_cv(degree: int = 1, alpha: float = 1.0, folds: int = 5):
 
 # def degree_sweep(degrees=range(1, 13)):
 """Sweep polynomial degree; collect validation RMSE into a DataFrame."""
-wf = Workflow("degree_sweep")
+wf = Workflow("app1_ml_model_search")
 wf.template = poly_cv(alpha=1.0, folds=5)
 wf.sweep = IterToDataFrame(
     node=wf.template,

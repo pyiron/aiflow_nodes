@@ -9,7 +9,7 @@ from aiflow_nodes.machine_learning.models import (
 )
 from aiflow_nodes.machine_learning.pipeline import ChooseBestModel, MLDataSplitter
 
-wf = Workflow("simple_inference")
+wf = Workflow("ML_model_selection")
 
 wf.ReadDataFrame = ReadDataFrame(
     filename="share/sim_equilibrium_pot.csv", file_format="csv"

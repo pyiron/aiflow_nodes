@@ -44,7 +44,8 @@ One distribution, `aiflow_nodes` (`src/aiflow_nodes/`):
 | `assistant_plugin.py` | Registers the library with the `aiflow.ai` assistant (`aiflow.node_libraries` entry point) |
 | `guides/node_guide.md` | The library's guide for the assistant |
 
-Outside the package: `workflows/` (example and reference workflows),
+Outside the package: `workflows/` (example and reference workflows; the file
+name and the `Workflow("…")` name are the same snake_case string),
 `tutorial/`, `tests/` (`unit/` mirrors the package, `integration/`, and
 `static/` test data).
 

@@ -77,7 +77,7 @@ def LammpsMD(io_bundle, run=None, write_restart=None):
     return inner_wf.AssembleLammpsInput_1
 
 
-wf = Workflow("modular_example_grouped")
+wf = Workflow("lammps_modular_example_grouped")
 
 wf.Bulk = Bulk(name="Al", cubic=True)
 

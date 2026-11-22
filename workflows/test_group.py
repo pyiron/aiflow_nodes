@@ -50,7 +50,7 @@ def preprocessing(path):
     return inner_wf.mean
 
 
-wf = Workflow("ml_pipeline")
+wf = Workflow("test_group")
 
 wf.preprocessing = preprocessing(path="data.csv")
 
