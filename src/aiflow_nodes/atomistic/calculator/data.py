@@ -1,8 +1,12 @@
 from dataclasses import field
 from typing import Literal
 
-from aiflow.core import as_inp_dataclass_node, as_out_dataclass_node
-from aiflow.core.data_fields import DataArray, EmptyArrayField
+from aiflow.core import (  # pylint: disable=no-name-in-module  # lazy aiflow.core exports
+    DataArray,
+    EmptyArrayField,
+    as_inp_dataclass_node,
+    as_out_dataclass_node,
+)
 
 
 # only conceptual, not truly implemented
@@ -36,6 +40,14 @@ class OutputCalcStatic:
         default=None,
         metadata=wfMetaData(
             log_level=0, doc="per atom energy, only if supported by calculator"
+        ),
+    )
+    computes: dict | None = field(
+        default=None,
+        metadata=wfMetaData(
+            log_level=10,
+            doc="per-atom compute columns from the dump: {name: (N,) or (N, k)}, "
+            "raw LAMMPS units",
         ),
     )
 
@@ -89,6 +101,14 @@ class OutputCalcMD:
     velocities: DataArray = EmptyArrayField()
     volumes: DataArray = EmptyArrayField()
     species: DataArray = EmptyArrayField()
+    computes: dict | None = field(
+        default=None,
+        metadata=wfMetaData(
+            log_level=10,
+            doc="per-atom compute columns per dump frame: {name: (n_frames, N) or "
+            "(n_frames, N, k)}, raw LAMMPS units",
+        ),
+    )
 
 
 @as_out_dataclass_node

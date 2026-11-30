@@ -1,7 +1,7 @@
 from aiflow.core import Workflow, group_node
+from aiflow.core.stdlib import SlurmExecutor
 
 from aiflow_nodes.controls import IterToDataFrame
-from aiflow_nodes.executors import SlurmExecutor
 from aiflow_nodes.math_utils import Linspace
 from aiflow_nodes.plotting import PlotDataFrameXY
 

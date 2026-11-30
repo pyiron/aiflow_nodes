@@ -1,11 +1,12 @@
 import numpy as np
-from aiflow.core import (
+from aiflow.core import (  # pylint: disable=no-name-in-module  # lazy aiflow.core exports
+    DataArray,
+    EmptyArrayField,
     as_function_node,
     as_inp_dataclass_node,
     as_out_dataclass_node,
     group_node,
 )
-from aiflow.core.data_fields import DataArray, EmptyArrayField
 from ase import Atoms
 from phonopy.api_phonopy import Phonopy
 
@@ -62,7 +63,7 @@ def phonopy(
         GetThermalProperties,
         PhonopyObject,
     )
-    from aiflow_nodes.controls import GetAttribute, SetAttribute, iterate
+    from aiflow_nodes.controls import ExtractList, SetAttribute, iterate
 
     if phonopy_parameters is None:
         phonopy_parameters = PhonopyParameters()
@@ -77,7 +78,7 @@ def phonopy(
     wf.iterate = iterate(
         values=wf.GenerateSupercells, node=wf.Static, input_label="structure"
     )
-    wf.GetForces = GetAttribute(obj=wf.iterate, attr="forces")
+    wf.GetForces = ExtractList(out_list=wf.iterate, data_label="forces", flatten=False)
     wf.SetForces = SetAttribute(val=wf.GetForces, obj=wf.PhonopyObject, attr="forces")
     wf.GetDynamicalMatrix = GetDynamicalMatrix(phonopy=wf.SetForces)
     wf.GetThermalProperties = GetThermalProperties(
