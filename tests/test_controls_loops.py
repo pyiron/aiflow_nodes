@@ -440,11 +440,11 @@ def test_executor_for_body_refused_inside_a_slurm_job(monkeypatch):
 def test_executor_for_body_refuses_a_non_modal_executor(monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
 
-    import aiflow.core.remote_cache as rc
+    from aiflow.core import mark_non_modal
 
     monkeypatch.delenv("SLURM_JOB_ID", raising=False)
     with ThreadPoolExecutor(max_workers=1) as ex:
-        monkeypatch.setattr(rc, "is_non_modal", lambda e: e is ex)
+        mark_non_modal(ex)
         with pytest.raises(ValueError, match="modal executor"):
             _run(
                 body=AddOne(x=0),
