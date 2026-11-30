@@ -245,8 +245,7 @@ def WhileLoop(
     if executor_for_body is not None:
         import os
 
-        from aiflow.core.node import set_reserved_port
-        from aiflow.core.remote_cache import is_non_modal
+        from aiflow.core import is_non_modal, set_reserved_port
 
         if os.environ.get("SLURM_JOB_ID"):
             raise ValueError(

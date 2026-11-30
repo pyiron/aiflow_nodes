@@ -200,9 +200,9 @@ def SurfaceStressStrainPoint(
     with a SlurmExecutor each strain point is one job running both stages.
     """
     from aiflow.core import Workflow
+    from aiflow.core.stdlib import GetAttribute
 
     from aiflow_nodes.atomistic.property.elastic import ApplyVoigtStrain
-    from aiflow_nodes.controls import GetAttribute
     from aiflow_nodes.SurfaceStressNodes import (
         StrainWorkingDirectory,
         _add_minimize_chain,
