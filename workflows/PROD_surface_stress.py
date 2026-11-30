@@ -22,11 +22,11 @@ results, failed ones too).
 """
 
 from aiflow.core import Workflow
-from aiflow.core.stdlib import SlurmExecutor
+from aiflow.core.stdlib import GetAttribute, SlurmExecutor
 
 from aiflow_nodes.atomistic.engine.lammps import ListPotentials
 from aiflow_nodes.atomistic.structure.build import FCCOrientedCell
-from aiflow_nodes.controls import GetAttribute, IterToDataFrame, pick_element
+from aiflow_nodes.controls import IterToDataFrame, pick_element
 from aiflow_nodes.math_utils import Linspace
 from aiflow_nodes.SurfaceStressNodes import (
     LammpsMinimizeCalc,
