@@ -14,7 +14,7 @@ import sys
 import pytest
 
 pytest.importorskip("ase")
-pytest.importorskip("pyiron_lammps")
+pytest.importorskip("lammpsparser")
 
 from ase.build import bulk  # noqa: E402
 

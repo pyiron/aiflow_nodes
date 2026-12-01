@@ -361,7 +361,7 @@ def _single_pair_coeff(potential_name, species, coeff_lines, elements_in_structu
 
 def _prepare_potential_and_structure(potential, structure, working_directory="."):
     from ase.data import atomic_masses, atomic_numbers
-    from pyiron_lammps.structure import (
+    from lammpsparser.structure import (
         LammpsStructure,
     )
 

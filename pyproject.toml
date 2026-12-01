@@ -30,7 +30,7 @@ dependencies = [
 # On PyPI the lammps and gpaw extras bring only the Python side; the LAMMPS and
 # GPAW programs come from conda-forge (the conda outputs include them) or a
 # local build.
-lammps = ["lammpsparser", "pyiron_lammps>=0.5"]
+lammps = ["lammpsparser"]
 vasp = ["pymatgen>=2025", "vaspparser"]
 structure = [
     "phonopy",
@@ -109,7 +109,6 @@ tqdm = "*"
 lammps = { version = "*", build = "*openmpi*" }
 iprpy-data = "*"
 lammpsparser = "*"
-pyiron_lammps = ">=0.5"
 # vasp / structure
 phonopy = "*"
 pymatgen = ">=2025"

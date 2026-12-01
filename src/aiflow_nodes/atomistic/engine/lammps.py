@@ -50,7 +50,7 @@ def _has_potential_files(filenames) -> bool:
 
     OpenKIM entries in the LAMMPS potential catalogue carry ``Filename == ['']``
     because the model comes from the KIM API rather than from a file on disk.
-    ``pyiron_lammps.potential.update_potential_paths`` cannot cope with that: the
+    ``lammpsparser.potential.update_potential_paths`` cannot cope with that: the
     blank name becomes an empty key in its substitution dict, and
     ``line.replace("", resource_path)`` then splices the resource path in between
     *every character* of the ``pair_style`` and ``pair_coeff`` lines, e.g.::
@@ -130,12 +130,12 @@ def potential_resource_path(resource_path: str | None = None) -> str:
 def get_usable_potential_by_name(potential_name: str, resource_path: str | None = None):
     """Look up a potential by name, rejecting ones that cannot produce valid input.
 
-    Same return value as ``pyiron_lammps.potential.get_potential_by_name`` (a row
+    Same return value as ``lammpsparser.potential.get_potential_by_name`` (a row
     of the potential dataframe), but raises instead of handing back a silently
     corrupted ``Config``.  See :func:`_has_potential_files` and
     :func:`_basenames_collide` for the two ways that happens.
     """
-    from pyiron_lammps.potential import get_potential_by_name
+    from lammpsparser.potential import get_potential_by_name
 
     resource_path = potential_resource_path(resource_path)
     try:
@@ -145,7 +145,7 @@ def get_usable_potential_by_name(potential_name: str, resource_path: str | None 
     except (IndexError, KeyError):
         # get_potential_by_name does .iloc[0] on the filtered DataFrame without
         # checking whether it is empty first, so an unknown name raises IndexError.
-        from pyiron_lammps.potential import LammpsPotentialFile
+        from lammpsparser.potential import LammpsPotentialFile
 
         all_names = LammpsPotentialFile(resource_path=resource_path).list()["Name"]
         keyword = (
@@ -239,7 +239,7 @@ def GetPotential(
         ``index`` selects from potentially many candidates.
     """
 
-    from pyiron_lammps.potential import view_potentials
+    from lammpsparser.potential import view_potentials
 
     df = view_potentials(
         structure, resource_path=potential_resource_path(resource_path)
