@@ -81,6 +81,12 @@ def plot_phase_diagram(
     # boundaries; without them fall back to concave hulls, as before.
     if poly_method == "segments" and "refined" not in df.columns:
         poly_method = "concave"
+    # landau >= 1.8 builds the concave hull from the points flagged ``border``,
+    # which only refined data carries; without the column it draws no polygon.
+    # Treat every point as a border point, the hull over all points landau < 1.8
+    # used.
+    if "border" not in df.columns:
+        df = df.assign(border=True)
     polys = handle_poly_method(poly_method, min_c_width=min_c_width, alpha=alpha).apply(
         df, variables=["c", "T"]
     )
