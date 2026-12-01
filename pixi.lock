@@ -455,7 +455,6 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/pyfiglet-0.8.post1-py_0.tar.bz2
       - conda: https://conda.anaconda.org/conda-forge/noarch/pyfileindex-0.2.2-pyhcf101f3_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/pygments-2.21.0-pyhcf101f3_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/pyiron_lammps-0.5.4-pyhdfbf58e_2.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/pyiron_snippets-1.5.0-pyh5ded981_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/pylammpsmpi-0.3.12-pyhdfbf58e_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/pylatexenc-2.11-pyhd8ed1ab_0.conda
@@ -707,7 +706,6 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/pyfiglet-0.8.post1-py_0.tar.bz2
       - conda: https://conda.anaconda.org/conda-forge/noarch/pyfileindex-0.2.2-pyhcf101f3_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/pygments-2.21.0-pyhcf101f3_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/pyiron_lammps-0.5.4-pyhdfbf58e_2.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/pyiron_snippets-1.5.0-pyh5ded981_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/pylammpsmpi-0.3.12-pyhdfbf58e_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/pylatexenc-2.11-pyhd8ed1ab_0.conda
@@ -1506,7 +1504,6 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/pyfiglet-0.8.post1-py_0.tar.bz2
       - conda: https://conda.anaconda.org/conda-forge/noarch/pyfileindex-0.2.2-pyhcf101f3_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/pygments-2.21.0-pyhcf101f3_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/pyiron_lammps-0.5.4-pyhdfbf58e_2.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/pyiron_snippets-1.5.0-pyh5ded981_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/pylammpsmpi-0.3.12-pyhdfbf58e_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/pylatexenc-2.11-pyhd8ed1ab_0.conda
@@ -1749,7 +1746,6 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/pyfiglet-0.8.post1-py_0.tar.bz2
       - conda: https://conda.anaconda.org/conda-forge/noarch/pyfileindex-0.2.2-pyhcf101f3_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/pygments-2.21.0-pyhcf101f3_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/noarch/pyiron_lammps-0.5.4-pyhdfbf58e_2.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/pyiron_snippets-1.5.0-pyh5ded981_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/pylammpsmpi-0.3.12-pyhdfbf58e_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/pylatexenc-2.11-pyhd8ed1ab_0.conda
@@ -9424,23 +9420,6 @@ packages:
   run_exports: {}
   size: 959376
   timestamp: 1786995678795
-- conda: https://conda.anaconda.org/conda-forge/noarch/pyiron_lammps-0.5.4-pyhdfbf58e_2.conda
-  sha256: 53be22525edc3c2e178296a85eb35b83e5a4037ca5859c206e520866eb2d1de4
-  md5: 1b6a3ab12f72e708bbce0b2c8368e3ef
-  depends:
-  - python >=3.10
-  - scipy >=1.11.1,<=1.17.0
-  - ase >=3.22.1,<=3.27.0
-  - numpy >=1.26.0,<=2.4.1
-  - pandas >=2.0.3,<=3.0.0
-  - python
-  license: BSD-3-Clause
-  license_family: BSD
-  purls:
-  - pkg:pypi/pyiron-lammps?source=hash-mapping
-  run_exports: {}
-  size: 45547
-  timestamp: 1769434832956
 - conda: https://conda.anaconda.org/conda-forge/noarch/pyiron_snippets-1.5.0-pyh5ded981_1.conda
   sha256: 19b99164a0a410510a9b6fdb6893e0272c63cb3c3d6acac37b0915a03f101f31
   md5: 1a2004d2dbe90f67abc84c04e565ede1
@@ -14133,7 +14112,6 @@ packages:
   - scipy
   - tqdm
   - lammpsparser ; extra == 'lammps'
-  - pyiron-lammps>=0.5 ; extra == 'lammps'
   - pymatgen>=2025 ; extra == 'vasp'
   - vaspparser ; extra == 'vasp'
   - phonopy ; extra == 'structure'

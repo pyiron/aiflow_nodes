@@ -1,6 +1,6 @@
 """Guard against the LAMMPS potential catalogue handing out unusable entries.
 
-``pyiron_lammps.potential.update_potential_paths`` builds a
+``lammpsparser.potential.update_potential_paths`` builds a
 ``{basename: full_path}`` substitution dict from each entry's ``Filename``.
 OpenKIM entries carry ``Filename == ['']``, so the basename is ``''`` and
 ``line.replace('', resource_path)`` splices the resource path in between *every
@@ -22,7 +22,7 @@ is later relaxed.
 import pytest
 
 pytest.importorskip("ase")
-pytest.importorskip("pyiron_lammps")
+pytest.importorskip("lammpsparser")
 
 from ase.build import bulk  # noqa: E402
 
@@ -99,7 +99,7 @@ def test_rejection_reason_distinguishes_the_two_failure_modes():
 @requires_catalogue
 def test_every_offered_potential_yields_an_intact_pair_style(al_potentials):
     """The real invariant: no listed name produces a corrupted LAMMPS deck."""
-    from pyiron_lammps.potential import get_potential_by_name
+    from lammpsparser.potential import get_potential_by_name
 
     resource_path = _resource_path()
     corrupted = []
