@@ -39,7 +39,7 @@ structure = [
     "spglib",
     "structuretoolkit",
 ]
-thermodynamics = ["calphy", "landau>=1.5", "pyscal3", "seaborn"]
+thermodynamics = ["calphy>=2", "landau>=1.5", "pyscal3>=4", "seaborn"]
 # python-ace provides the `pyace` module; `pyace` on PyPI is an unrelated package.
 ml = ["matgl", "python-ace", "scikit-learn", "tensorpotential"]
 assyst = ["assyst"]
@@ -99,7 +99,7 @@ executorlib = "*"
 h5py = "*"
 jinja2 = "*"
 matplotlib = "*"
-numpy = ">=2"  # calphy 1.7.2 uses numpy.trapezoid
+numpy = ">=2"  # calphy 2.x requires numpy>=2
 pandas = "*"
 pint = "*"
 pyyaml = "*"
@@ -117,9 +117,9 @@ spglib = "*"
 structuretoolkit = "*"
 vaspparser = "*"
 # thermodynamics
-calphy = "*"
+calphy = ">=2"
 landau = ">=1.5"
-pyscal3 = "*"
+pyscal3 = ">=4"
 seaborn = "*"
 # ml
 grace-tensorpotential = "*"
