@@ -1982,25 +1982,20 @@ def _solid_fraction(atoms) -> float:
     This is the same classification calphy applies in ``check_if_melted``
     (``pyscal``'s ``find.solids`` with an automatic neighbour cutoff), so a
     window this node accepts is a window calphy's own melt check accepts.
-    calphy reaches it through a LAMMPS dump file; building the system from
-    arrays gives an identical answer without touching the disk.
+    calphy reaches it through a LAMMPS dump file; working on the atoms directly
+    gives an identical answer without touching the disk.
     """
-    from pyscal3 import System
+    import pyscal3
 
-    system = System(
-        atoms={
-            "positions": [list(p) for p in atoms.get_positions()],
-            "types": [1] * len(atoms),
-        },
-        box=[list(v) for v in np.asarray(atoms.get_cell())],
-    )
+    # pyscal3 writes its results into the atoms it is given; work on a copy.
+    atoms = atoms.copy()
     try:
-        system.find.neighbors(method="cutoff", cutoff=0)
+        pyscal3.find_neighbors(atoms, method="cutoff", cutoff=0)
     except RuntimeError:
         # The adaptive cutoff fails on strongly disordered configurations.
-        system.find.neighbors(method="cutoff", cutoff=5.0)
-    system.find.solids(cluster=False)
-    return float(np.sum(system.atoms.solid)) / len(atoms)
+        pyscal3.find_neighbors(atoms, method="cutoff", cutoff=5.0)
+    pyscal3.find_solids(atoms, cluster=False)
+    return float(np.sum(atoms.arrays["pyscal_solid"])) / len(atoms)
 
 
 @as_function_node
