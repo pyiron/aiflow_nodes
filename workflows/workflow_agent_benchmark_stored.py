@@ -48,8 +48,8 @@ the framework; it doubles the number of runs.
 How it is wired
 ---------------
 1. ``SelectTasks`` chooses the tasks, ``RepeatTasks`` turns them into
-   ``(task, rep, arm)`` cells, and ``BenchCell`` is the sweep template, with ``store`` switched on by
-   ``set_reserved_port``: that stores **every cell** as its own row, linked to
+   ``(task, rep, arm)`` cells, and ``BenchCell`` is the sweep template, with ``store`` switched on:
+   that stores **every cell** as its own row, linked to
    the sweep.
 2. ``IterToDataFrame`` runs it over the cells.  Its frame has the swept ``task``,
    ``rep`` and ``arm`` columns and one ``result`` column: the records.
@@ -93,35 +93,24 @@ from aiflow_evals.nodes import (
 )
 from aiflow_evals.sweeps import IterToDataFrame
 
-from aiflow_nodes.executors import SlurmExecutor
-
 wf = Workflow("workflow_agent_benchmark_stored")
 wf.storage_enabled = True
 
-wf.SlurmExecutor = SlurmExecutor(
-    partition="s.cmmg",
-    run_time_max=3600,
-    pysqa_config_directory="/cmmc/u/system/SLES12/soft/pyiron/dev/pyiron-resources-cmmc/queues",
-    cache_directory="/u/neugebau/cache_slurm",
-)
-
-wf.cell = BenchCell(synthetic=False, store=True)
+# synthetic=False runs the real agent and costs money
+wf.cell = BenchCell(synthetic=True, store=True)
 
 wf.tasks = SelectTasks(
-    source="atomistic_hard",
-    task_indices="0-1",
+    source="custom",
     task_1="Sample sin(x) at 50 points between 0 and 2*pi and plot it.",
     task_2="Create an array of the integers from 1 to 20 and print their sum.",
 )
 
-wf.cells = RepeatTasks(tasks=wf.tasks, repeats=2)
+wf.cells = RepeatTasks(tasks=wf.tasks, repeats=3)  # runs per task
 
 wf.sweep = IterToDataFrame(
     node=wf.cell,
     input_label="task,rep,arm",
     values=wf.cells,
-    debug=False,
-    executor=wf.SlurmExecutor,
     store=True,
 )
 
