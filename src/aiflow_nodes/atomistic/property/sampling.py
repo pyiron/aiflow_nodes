@@ -242,6 +242,328 @@ def FreeEnergyPerturbation(
 
 
 @as_function_node
+def BenchmarkFepModels(
+    e_reference: list[float],
+    e_vasp: list[float],
+    table,
+    snapshots: list,
+    temperature: float,
+    model_column: str = "model",
+    energies_column: str = "energies",
+):
+    """How well does each model stand in for DFT in a free-energy perturbation?
+
+    ``e_reference`` are the energies of the snapshots with the sampling model
+    (e.g. MEAM), ``e_vasp`` those of the same snapshots with DFT, and ``table``
+    holds, per candidate model, its energies of the same snapshots (e.g. the
+    ``IterToDataFrame`` result of a ``GraceEnergies`` sweep).  A constant energy
+    offset between a model and DFT cancels between phases of the same
+    composition, so it is reported but not penalised; what is scored is the
+    configuration-dependent part of ``dU = E_model - E_reference``.
+
+    Returns
+    -------
+    DataFrame, one row per model, best first (smallest ``rmse_mev_atom``):
+    ``offset_mev_atom``
+        mean of ``E_model - E_vasp``;
+    ``rmse_mev_atom``
+        rms of the mean-removed ``E_model - E_vasp``;
+    ``pearson_r``
+        correlation of ``dU_model`` with ``dU_vasp``;
+    ``dg_fluct_error_mev_atom``, ``dg_fluct_error_err``
+        difference of the exponential-average fluctuation terms
+        ``-kT ln <exp(-(dU - <dU>)/kT)>`` of model and DFT, with bootstrap error;
+    ``sigma_over_kt``, ``n_eff``
+        overlap of reference and model (spread of ``dU`` in kT, effective
+        number of snapshots);
+    ``vasp_sigma_over_kt``, ``vasp_n_eff``
+        the same for DFT, repeated on every row.
+    """
+    import numpy as np
+    import pandas as pd
+
+    kb_ev_per_k = 8.617333262e-5  # Boltzmann constant, eV/K
+    if temperature is None:
+        raise ValueError("temperature (K) is required")
+    beta = 1.0 / (kb_ev_per_k * temperature)
+    ref = np.asarray(e_reference, dtype=float)
+    vasp = np.asarray(e_vasp, dtype=float)
+    n = len(ref)
+    if len(vasp) != n or len(snapshots) != n:
+        raise ValueError(
+            f"{n} reference energies, {len(vasp)} DFT energies and "
+            f"{len(snapshots)} snapshots must have the same length"
+        )
+    n_atoms = len(snapshots[0])
+    to_mev_atom = 1000.0 / n_atoms
+
+    def exp_average(sample):
+        x = -beta * (sample - sample.mean())
+        top = x.max()
+        return sample.mean() - (top + np.log(np.mean(np.exp(x - top)))) / beta
+
+    def fluctuation(sample):
+        return exp_average(sample) - sample.mean()
+
+    def overlap(sample):
+        x = -beta * (sample - sample.mean())
+        w = np.exp(x - x.max())
+        sigma_kt = beta * sample.std(ddof=1) if len(sample) > 1 else 0.0
+        return float(sigma_kt), float(w.sum() ** 2 / np.sum(w**2))
+
+    du_vasp = vasp - ref
+    vasp_sigma, vasp_n_eff = overlap(du_vasp)
+    rng = np.random.default_rng(0)
+    draws = [rng.integers(0, n, n) for _ in range(200)]
+
+    rows = []
+    for model, energies in zip(table[model_column], table[energies_column]):
+        e = np.asarray(energies, dtype=float)
+        if len(e) != n:
+            raise ValueError(f"{model}: {len(e)} energies for {n} snapshots")
+        du_model = e - ref
+        residual = e - vasp
+        centred = residual - residual.mean()
+        both_vary = du_model.std() > 0 and du_vasp.std() > 0
+        pearson_r = float(np.corrcoef(du_model, du_vasp)[0, 1]) if both_vary else np.nan
+        error = fluctuation(du_model) - fluctuation(du_vasp)
+        resampled = [fluctuation(du_model[i]) - fluctuation(du_vasp[i]) for i in draws]
+        sigma, n_eff = overlap(du_model)
+        rows.append(
+            {
+                "model": model,
+                "offset_mev_atom": float(residual.mean() * to_mev_atom),
+                "rmse_mev_atom": float(np.sqrt(np.mean(centred**2)) * to_mev_atom),
+                "pearson_r": pearson_r,
+                "dg_fluct_error_mev_atom": float(error * to_mev_atom),
+                "dg_fluct_error_err": float(np.std(resampled) * to_mev_atom),
+                "sigma_over_kt": sigma,
+                "n_eff": n_eff,
+                "vasp_sigma_over_kt": vasp_sigma,
+                "vasp_n_eff": vasp_n_eff,
+            }
+        )
+    benchmark = pd.DataFrame(rows).sort_values("rmse_mev_atom").reset_index(drop=True)
+    return benchmark
+
+
+@as_function_node("fig")
+def PlotFepModelBenchmark(table):
+    """Bar charts of a ``BenchmarkFepModels`` table, best model at the top.
+
+    Four panels share the model axis: the rms error of the configuration
+    dependence against DFT (the ranking), the correlation of ``dU`` with DFT's,
+    the error of the free-energy fluctuation term with its bootstrap error, and
+    the constant offset to DFT (information only).  The text below names the
+    best model and warns when DFT's own perturbation is poorly sampled, since the
+    free-energy comparison then rests on a few snapshots while the energy
+    comparison stays informative.
+    """
+    import textwrap
+
+    import numpy as np
+    from matplotlib import pyplot as plt
+
+    df = table.sort_values("rmse_mev_atom").reset_index(drop=True)
+    n_models = len(df)
+    y = np.arange(n_models)[::-1]
+    fig, axes = plt.subplots(
+        1, 4, figsize=(16, max(4.5, 0.4 * n_models + 2.5)), sharey=True
+    )
+    panels = (
+        ("rmse_mev_atom", None, "RMSE of E_model - E_VASP, offset removed (meV/atom)"),
+        ("pearson_r", None, "correlation of dU with dU_VASP"),
+        (
+            "dg_fluct_error_mev_atom",
+            "dg_fluct_error_err",
+            "free-energy fluctuation term error (meV/atom)",
+        ),
+        ("offset_mev_atom", None, "offset to VASP (meV/atom)"),
+    )
+    for ax, (column, error, label) in zip(axes, panels):
+        ax.barh(
+            y,
+            df[column],
+            xerr=df[error] if error else None,
+            color="tab:blue" if column != "offset_mev_atom" else "tab:gray",
+        )
+        ax.axvline(0, color="k", lw=0.5)
+        ax.set_xlabel(label, fontsize=8)
+    axes[0].set_yticks(y)
+    axes[0].set_yticklabels(df["model"], fontsize=8)
+    axes[1].set_xlim(min(0.0, float(np.nanmin(df["pearson_r"]))) - 0.05, 1.0)
+
+    best = df.iloc[0]
+    lines = [
+        f"Best by configuration dependence: {best['model']} "
+        f"(RMSE {best['rmse_mev_atom']:.2f} meV/atom, r = {best['pearson_r']:.3f}, "
+        f"free-energy fluctuation error {best['dg_fluct_error_mev_atom']:.2f} "
+        f"+- {best['dg_fluct_error_err']:.2f} meV/atom)."
+    ]
+    vasp_sigma = float(best["vasp_sigma_over_kt"])
+    vasp_n_eff = float(best["vasp_n_eff"])
+    if vasp_sigma > 2.0 or vasp_n_eff < 10:
+        lines.append(
+            f"The VASP perturbation itself is poorly sampled (sigma(dU) = "
+            f"{vasp_sigma:.1f} kT, N_eff = {vasp_n_eff:.1f}): the free-energy "
+            "column rests on a few snapshots, rely on RMSE and correlation."
+        )
+    lines.append(
+        "The offset to VASP is a constant and cancels between phases of the same "
+        "composition; it is not part of the ranking."
+    )
+    fig.tight_layout(rect=(0, 0.14, 1, 1))
+    fig.text(
+        0.02,
+        0.12,
+        "\n".join(textwrap.fill(f"- {line}", 150) for line in lines),
+        fontsize=9,
+        va="top",
+    )
+    return fig
+
+
+@as_function_node("seeds")
+def ReplicaSeeds(n_replicas: int = 10, first_seed: int = 0):
+    """Consecutive integer seeds, the values to sweep for independent replicas."""
+    seeds = list(range(first_seed, first_seed + n_replicas))
+    return seeds
+
+
+@as_function_node
+def CombineReplicas(
+    table, snapshots_column: str = "snapshots", trace_column: str = "trace"
+):
+    """Merge the per-replica results of a ``GraceNPTSnapshots`` seed sweep.
+
+    Parameters
+    ----------
+    table : DataFrame
+        ``IterToDataFrame`` result with one row per replica.
+
+    Returns
+    -------
+    snapshots : list[Atoms]
+        All snapshots in replica order; ``atoms.info["replica"]`` is the row.
+    trace : DataFrame
+        The replicas' traces (dicts of columns or DataFrames), concatenated.
+    """
+    import pandas as pd
+
+    snapshots = []
+    for replica, replica_snapshots in enumerate(table[snapshots_column]):
+        for atoms in replica_snapshots:
+            atoms.info["replica"] = replica
+            snapshots.append(atoms)
+    trace = pd.concat([pd.DataFrame(t) for t in table[trace_column]], ignore_index=True)
+    return snapshots, trace
+
+
+@as_function_node(["dg_mev_atom", "dg_error_mev_atom"])
+def FepPerAtom(delta_g: float, delta_g_error: float, snapshots: list):
+    """A ``FreeEnergyPerturbation`` result per atom, in meV/atom.
+
+    Cells of different phases have different atom counts, so only the per-atom
+    values can be compared.
+    """
+    n_atoms = len(snapshots[0])
+    dg_mev_atom = 1000.0 * delta_g / n_atoms
+    dg_error_mev_atom = 1000.0 * delta_g_error / n_atoms
+    return dg_mev_atom, dg_error_mev_atom
+
+
+@as_function_node("fig")
+def PlotSamplingTrace(
+    trace,
+    n_equilibration: int = 2000,
+    angle_tolerance: float = 3.0,
+    shape_tolerance: float = 0.05,
+):
+    """Did the replicas equilibrate, and did the structure stay what it was?
+
+    Four panels against the MD step, every replica a line: potential energy and
+    volume per atom, then the cell lengths and the cell angles (mean over the
+    replicas with their spread).  The dashed line is the end of the
+    equilibration.  The text below reports the spread of the replicas' mean
+    energy after equilibration, and warns when the cell angles moved by more than
+    ``angle_tolerance`` degrees or a length ratio b/a, c/a by more than
+    ``shape_tolerance`` since the start, which suggests a phase transformation
+    (B2 is mechanically unstable at low temperature).
+    """
+    import textwrap
+
+    from matplotlib import pyplot as plt
+
+    fig, ((ax1, ax2), (ax3, ax4)) = plt.subplots(2, 2, figsize=(11, 9))
+    for seed, group in trace.groupby("seed"):
+        ax1.plot(group["step"], 1000 * group["epot_per_atom"], lw=0.8)
+        ax2.plot(group["step"], group["volume_per_atom"], lw=0.8)
+    ax1.set_ylabel("potential energy per atom (meV, shifted)")
+    ax1.set_yticks([])
+    ax2.set_ylabel("volume per atom (A^3)")
+    for ax in (ax1, ax2):
+        ax.axvline(n_equilibration, color="k", ls="--", lw=1)
+        ax.set_xlabel("MD step")
+
+    by_step = trace.groupby("step")
+    for column, colour in (("a", "tab:blue"), ("b", "tab:orange"), ("c", "tab:green")):
+        mean, std = by_step[column].mean(), by_step[column].std().fillna(0.0)
+        ax3.plot(mean.index, mean, color=colour, label=column)
+        ax3.fill_between(mean.index, mean - std, mean + std, color=colour, alpha=0.25)
+    for column, colour in (
+        ("alpha", "tab:blue"),
+        ("beta", "tab:orange"),
+        ("gamma", "tab:green"),
+    ):
+        mean, std = by_step[column].mean(), by_step[column].std().fillna(0.0)
+        ax4.plot(mean.index, mean, color=colour, label=column)
+        ax4.fill_between(mean.index, mean - std, mean + std, color=colour, alpha=0.25)
+    ax3.set_ylabel("cell length (A)")
+    ax4.set_ylabel("cell angle (deg)")
+    for ax in (ax3, ax4):
+        ax.axvline(n_equilibration, color="k", ls="--", lw=1)
+        ax.set_xlabel("MD step")
+        ax.legend()
+
+    lines = []
+    after = trace[trace["step"] >= n_equilibration]
+    if after["seed"].nunique() > 1:
+        per_replica = after.groupby("seed")["epot_per_atom"].mean()
+        lines.append(
+            f"{trace['seed'].nunique()} replicas; after equilibration their mean "
+            f"energies differ by {1000 * per_replica.std():.2f} meV/atom (standard "
+            "deviation)."
+        )
+    first, last = by_step.mean(numeric_only=True).iloc[[0, -1]].to_dict("records")
+    angle_change = max(abs(last[k] - first[k]) for k in ("alpha", "beta", "gamma"))
+    ratio_change = max(
+        abs(last["b"] / last["a"] - first["b"] / first["a"]),
+        abs(last["c"] / last["a"] - first["c"] / first["a"]),
+    )
+    if angle_change > angle_tolerance or ratio_change > shape_tolerance:
+        lines.append(
+            f"WARNING: the cell changed shape since the start (largest angle change "
+            f"{angle_change:.1f} deg, largest change of b/a or c/a {ratio_change:.2f}); "
+            "the structure may have transformed, so this ensemble may not be the "
+            "intended phase."
+        )
+    else:
+        lines.append(
+            f"The cell kept its shape (largest angle change {angle_change:.1f} deg, "
+            f"largest change of b/a or c/a {ratio_change:.2f})."
+        )
+    fig.tight_layout(rect=(0, 0.1, 1, 1))
+    fig.text(
+        0.02,
+        0.08,
+        "\n".join(textwrap.fill(f"- {line}", 130) for line in lines),
+        fontsize=9,
+        va="top",
+    )
+    return fig
+
+
+@as_function_node
 def ConvergenceGrid(
     snapshots: list,
     energy_cutoffs: list[float] = [400.0, 500.0, 600.0],  # noqa: B006  # never mutated

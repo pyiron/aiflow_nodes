@@ -48,7 +48,9 @@ aiflow_nodes/
                              RotateAxisAngle, FixAtoms, FixSpecies,
                              LayerShift, Stack, Rattle, RattleLoop, Stretch,
                              StretchLoop, GenerateStrainedStructures
-    engine/ase.py            EMT, GRACE, Ace, LammpsEngine
+    engine/ase.py            EMT, GRACE, GraceModelList, GraceEnergies (one model per
+                             Slurm job), GraceNPTSnapshots (NPT MD replica),
+                             Ace, LammpsEngine
     engine/lammps.py         ListPotentials, CreateLammpsStructure,
                              CreateLammpsMDInput, RunLammpsCalculation,
                              ParseLammpsOutput
@@ -78,7 +80,11 @@ aiflow_nodes/
     property/sampling.py     SelectUncorrelatedSnapshots (equilibrium MD →
                              independent frames), CollectEnergies,
                              FreeEnergyPerturbation, PlotFepDiagnostics,
-                             ConvergenceGrid, PlotDftConvergence
+                             ConvergenceGrid, PlotDftConvergence,
+                             BenchmarkFepModels, PlotFepModelBenchmark
+                             (rank candidate models against DFT),
+                             ReplicaSeeds, CombineReplicas, PlotSamplingTrace,
+                             FepPerAtom (replica sampling, GRACE → DFT)
                              (DFT cutoff/k-mesh check on a few snapshots)
                              (e.g. potential → DFT ΔG on those frames)
     thermodynamics/landau/   LinePhase, TemperatureLinePhase, IdealSolution,

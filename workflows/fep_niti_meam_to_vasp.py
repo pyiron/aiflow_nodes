@@ -7,7 +7,6 @@ how ΔE = E_VASP − E_MEAM varies between snapshots, which is what the FEP depe
 
 **Stage 2, production** — all snapshots with the settings chosen from stage 1
 (`VaspStatic_production`), followed by `FreeEnergyPerturbation` and its diagnostics.
-
 """
 
 from aiflow.core import Workflow, group_node
@@ -123,13 +122,13 @@ def VaspStatic(
     structure,
     energy_cutoff,
     kpoints,
-    smearing_type,
     smearing_width,
     working_directory,
-    ncore,
-    kpar,
-    lwave,
-    lcharg,
+    smearing_type="gaussian",
+    ncore=None,
+    kpar=None,
+    lwave=None,
+    lcharg=None,
     potcar_lib_path="",
 ):
     from aiflow.core import Workflow
@@ -156,9 +155,9 @@ def VaspStatic(
         key2="KPAR",
         value2=kpar,
         key3="LWAVE",
-        value3=lwave,
+        value3=lcharg,
         key4="LCHARG",
-        value4=lcharg,
+        value4=".FALSE.",
     )
     inner_wf.calc = MergeVaspInput(
         scf=inner_wf.scf, specific_inputs=inner_wf.specific_inputs
@@ -211,7 +210,6 @@ wf.Upstream_1473 = Upstream_1473(
 
 wf.VaspStatic_convergence = VaspStatic(
     smearing_type="methfessel-paxton",
-    smearing_width=0.2,
     working_directory=None,
     ncore="4",
     kpar="2",
@@ -221,10 +219,8 @@ wf.VaspStatic_convergence = VaspStatic(
 )
 
 wf.VaspStatic_production = VaspStatic(
-    energy_cutoff=500.0,
-    kpoints="3 3 3",
+    kpoints="2 2 2",
     smearing_type="methfessel-paxton",
-    smearing_width=0.2,
     working_directory=None,
     ncore="4",
     kpar="2",
@@ -233,13 +229,7 @@ wf.VaspStatic_production = VaspStatic(
     potcar_lib_path="/cmmc/u/system/SLES12/soft/pyiron/dev/pyiron-resources-cmmc/vasp/potentials/potpaw_PBE",
 )
 
-wf.ConvergenceGrid = ConvergenceGrid(
-    snapshots=wf.Upstream_1473.outputs.snapshots,
-    energy_cutoffs=[400.0, 500.0, 600.0],
-    kpoints_list=["2 2 2", "3 3 3", "4 4 4"],
-    base_energy_cutoff=500.0,
-    base_kpoints="3 3 3",
-)
+wf.ConvergenceGrid = ConvergenceGrid(snapshots=wf.Upstream_1473.outputs.snapshots)
 
 wf.IterToDataFrame_production = IterToDataFrame(
     node=wf.VaspStatic_production,

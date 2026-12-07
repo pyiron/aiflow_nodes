@@ -7,11 +7,17 @@ from ase import Atoms
 
 from aiflow_nodes.atomistic.calculator.data import OutputCalcMD
 from aiflow_nodes.atomistic.property.sampling import (
+    BenchmarkFepModels,
     CollectEnergies,
+    CombineReplicas,
     ConvergenceGrid,
+    FepPerAtom,
     FreeEnergyPerturbation,
     PlotDftConvergence,
     PlotFepDiagnostics,
+    PlotFepModelBenchmark,
+    PlotSamplingTrace,
+    ReplicaSeeds,
     SelectUncorrelatedSnapshots,
 )
 
@@ -461,3 +467,181 @@ class TestPlotDftConvergence(unittest.TestCase):
         verdict = self._verdict(0.05)  # 0.05 eV/cell = 25 meV/atom
         self.assertIn("NOT CONVERGED", verdict)
         self.assertIn("energy_cutoff = 400.0", verdict)
+
+
+class TestBenchmarkFepModels(unittest.TestCase):
+    @staticmethod
+    def _data(n=40, seed=0):
+        rng = np.random.default_rng(seed)
+        snapshots = _atoms_list(n)  # two atoms each
+        e_ref = rng.normal(size=n)
+        e_vasp = e_ref - 3.0 + rng.normal(scale=0.03, size=n)
+        return snapshots, e_ref, e_vasp
+
+    def _benchmark(self, models, **kwargs):
+        snapshots, e_ref, e_vasp = self._data()
+        table = pd.DataFrame(
+            {"model": list(models), "energies": [models[m](e_vasp) for m in models]}
+        )
+        # pylint: disable-next=no-value-for-parameter  # a node call, not the bare function
+        return BenchmarkFepModels().func(
+            e_reference=e_ref,
+            e_vasp=e_vasp,
+            table=table,
+            snapshots=snapshots,
+            temperature=300.0,
+            **kwargs,
+        )
+
+    def test_offset_is_reported_but_not_penalised(self):
+        rng = np.random.default_rng(1)
+        out = self._benchmark(
+            {
+                "shifted": lambda e: e + 0.5,  # same pattern, constant offset
+                "noisy": lambda e: e + rng.normal(scale=0.1, size=len(e)),
+            }
+        )
+        self.assertEqual(out["model"].tolist(), ["shifted", "noisy"])
+        best = out.iloc[0]
+        self.assertAlmostEqual(best["rmse_mev_atom"], 0.0, places=6)
+        self.assertAlmostEqual(
+            best["offset_mev_atom"], 500.0 / 2, places=6
+        )  # 0.5 eV / 2 atoms
+        self.assertAlmostEqual(best["pearson_r"], 1.0, places=6)
+        self.assertAlmostEqual(best["dg_fluct_error_mev_atom"], 0.0, places=6)
+        self.assertGreater(out.iloc[1]["rmse_mev_atom"], 10.0)
+
+    def test_dft_overlap_is_repeated_on_every_row(self):
+        out = self._benchmark({"a": lambda e: e, "b": lambda e: e + 1})
+        self.assertEqual(out["vasp_n_eff"].nunique(), 1)
+
+    def test_wrong_length_raises(self):
+        with self.assertRaises(ValueError):
+            self._benchmark({"short": lambda e: e[:-1]})
+
+    def test_missing_temperature_is_named(self):
+        snapshots, e_ref, e_vasp = self._data(5)
+        table = pd.DataFrame({"model": ["m"], "energies": [list(e_vasp)]})
+        # pylint: disable-next=no-value-for-parameter  # a node call, not the bare function
+        with self.assertRaisesRegex(ValueError, "temperature"):
+            BenchmarkFepModels().func(
+                e_reference=e_ref,
+                e_vasp=e_vasp,
+                table=table,
+                snapshots=snapshots,
+                temperature=None,
+            )
+
+    def test_runs_from_stored_source(self):
+        snapshots, e_ref, e_vasp = self._data()
+        table = pd.DataFrame({"model": ["m"], "energies": [list(e_vasp + 0.1)]})
+        out = TestNodesAreSelfContained._rebuilt(BenchmarkFepModels).func(
+            e_reference=e_ref,
+            e_vasp=e_vasp,
+            table=table,
+            snapshots=snapshots,
+            temperature=300.0,
+        )
+        self.assertEqual(len(out), 1)
+
+
+class TestPlotFepModelBenchmark(unittest.TestCase):
+    @staticmethod
+    def _figure(n_eff_vasp):
+        import matplotlib
+
+        matplotlib.use("Agg")
+        table = pd.DataFrame(
+            {
+                "model": ["good", "bad"],
+                "offset_mev_atom": [10.0, -30.0],
+                "rmse_mev_atom": [0.5, 8.0],
+                "pearson_r": [0.99, 0.4],
+                "dg_fluct_error_mev_atom": [0.1, 3.0],
+                "dg_fluct_error_err": [0.2, 1.0],
+                "sigma_over_kt": [1.0, 2.0],
+                "n_eff": [20.0, 5.0],
+                "vasp_sigma_over_kt": [1.0 if n_eff_vasp > 10 else 5.0] * 2,
+                "vasp_n_eff": [n_eff_vasp] * 2,
+            }
+        )
+        # pylint: disable-next=no-value-for-parameter  # a node call, not the bare function
+        return PlotFepModelBenchmark().func(table=table)
+
+    def test_names_the_best_model(self):
+        fig = self._figure(25.0)
+        text = " ".join(t.get_text() for t in fig.texts)
+        self.assertIn("Best by configuration dependence: good", text)
+        self.assertNotIn("poorly sampled", text)
+
+    def test_warns_when_the_vasp_perturbation_is_poorly_sampled(self):
+        text = " ".join(t.get_text() for t in self._figure(2.0).texts)
+        self.assertIn("poorly sampled", text)
+
+
+def _trace(seeds=3, steps=(0, 50, 100, 150), angle=97.8):
+    rows = []
+    for seed in range(seeds):
+        for k, step in enumerate(steps):
+            rows.append(
+                {
+                    "seed": seed,
+                    "step": step,
+                    "epot_per_atom": -5.0 + 0.001 * seed,
+                    "temperature": 300.0,
+                    "volume_per_atom": 14.0,
+                    "a": 8.6,
+                    "b": 8.2,
+                    "c": 9.3,
+                    "alpha": 90.0,
+                    "beta": 97.8 + (angle - 97.8) * k / (len(steps) - 1),
+                    "gamma": 90.0,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+class TestReplicaNodes(unittest.TestCase):
+    def test_replica_seeds(self):
+        # pylint: disable-next=no-value-for-parameter  # a node call, not the bare function
+        self.assertEqual(ReplicaSeeds().func(n_replicas=3, first_seed=5), [5, 6, 7])
+
+    def test_combine_replicas_flattens_in_order(self):
+        table = pd.DataFrame(
+            {
+                "seed": [0, 1],
+                "snapshots": [_atoms_list(2), _atoms_list(3)],
+                "trace": [_trace(1), _trace(1).to_dict("list")],  # DataFrame or dict
+            }
+        )
+        # pylint: disable-next=no-value-for-parameter  # a node call, not the bare function
+        snapshots, trace = CombineReplicas().func(table=table)
+        self.assertEqual([a.info["replica"] for a in snapshots], [0, 0, 1, 1, 1])
+        self.assertEqual(len(trace), 8)
+
+    def test_fep_per_atom_divides_by_the_atom_count(self):
+        # pylint: disable-next=no-value-for-parameter  # a node call, not the bare function
+        dg, err = FepPerAtom().func(
+            delta_g=-0.2, delta_g_error=0.01, snapshots=_atoms_list(1)
+        )
+        self.assertAlmostEqual(dg, -100.0)  # -0.2 eV over the 2 atoms of the fixture
+        self.assertAlmostEqual(err, 5.0)
+
+
+class TestPlotSamplingTrace(unittest.TestCase):
+    @staticmethod
+    def _text(trace):
+        import matplotlib
+
+        matplotlib.use("Agg")
+        # pylint: disable-next=no-value-for-parameter  # a node call, not the bare function
+        fig = PlotSamplingTrace().func(trace=trace, n_equilibration=50)
+        return " ".join(t.get_text() for t in fig.texts)
+
+    def test_stable_cell(self):
+        text = self._text(_trace())
+        self.assertIn("kept its shape", text)
+        self.assertNotIn("WARNING", text)
+
+    def test_cell_angle_drift_warns(self):
+        self.assertIn("WARNING", self._text(_trace(angle=88.0)))

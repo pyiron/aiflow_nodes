@@ -76,6 +76,199 @@ def GRACE(model: GraceModel = "GRACE-FS-OAM", use_symmetry: bool = True):
     return out
 
 
+@as_function_node("models")
+def GraceModelList(name_filter: str = "", download: bool = True):
+    """The GRACE foundation models, optionally only those whose name contains a text.
+
+    Use it to sweep over models (``IterToDataFrame(input_label="model")``).  With
+    ``download`` the model files are fetched into the local GRACE cache now,
+    here, so that jobs on compute nodes without internet access find them.
+
+    Parameters
+    ----------
+    name_filter : str
+        Keep the models whose name contains this text, e.g. ``"OMAT"`` or one
+        full name for a trial run.  Empty keeps all.
+    download : bool
+        Download the files of the selected models that are not cached yet.
+
+    Returns
+    -------
+    models : list[str]
+        Model names accepted by ``GRACE`` and ``GraceEnergies``.
+    """
+    from typing import get_args
+
+    from aiflow_nodes.atomistic.engine.ase import GraceModel
+
+    models = [name for name in get_args(GraceModel) if name_filter in name]
+    if not models:
+        raise ValueError(f"No GRACE model name contains {name_filter!r}")
+    if download:
+        from tensorpotential.calculator.foundation_models import (
+            get_or_download_model,
+        )
+
+        for name in models:
+            get_or_download_model(name)
+    return models
+
+
+@as_function_node("energies")
+def GraceEnergies(structures: list, model: GraceModel = "GRACE-FS-OAM"):
+    """Potential energy of every structure with one GRACE model.
+
+    The calculator is built inside the node from the model *name*: a GRACE
+    (TensorFlow) calculator can neither be pickled nor forked, so it cannot be
+    handed to a Slurm job.  One call, one model, one job.
+
+    Parameters
+    ----------
+    structures : list[Atoms]
+        Structures to evaluate; they are copied, the inputs are left untouched.
+    model : GraceModel
+        Model name.
+
+    Returns
+    -------
+    energies : list[float]
+        Total potential energies in eV, in the order of *structures*.
+    """
+    import os
+
+    os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
+    from tensorpotential.calculator import grace_fm
+
+    calculator = grace_fm(model)
+    energies = []
+    for structure in structures:
+        atoms = structure.copy()
+        atoms.calc = calculator
+        energies.append(float(atoms.get_potential_energy()))
+    return energies
+
+
+@as_function_node
+def GraceNPTSnapshots(
+    structure,
+    model: GraceModel = "GRACE-2L-OMAT-medium-base",
+    temperature: float = 300.0,
+    pressure: float = 0.0,
+    timestep_fs: float = 2.0,
+    n_equilibration: int = 2000,
+    n_snapshots: int = 3,
+    snapshot_interval: int = 500,
+    seed: int = 0,
+    tdamp_fs: float = 100.0,
+    pdamp_fs: float = 500.0,
+    trace_interval: int = 50,
+):
+    """NPT molecular dynamics with a GRACE model, returning decorrelated snapshots.
+
+    Starts from *structure* with Maxwell-Boltzmann velocities drawn with *seed*,
+    runs ``n_equilibration`` steps of Martyna-Tobias-Klein NPT (a fully flexible
+    cell, so a monoclinic cell may deform) and keeps ``n_snapshots`` snapshots,
+    the first at the end of the equilibration and the rest ``snapshot_interval``
+    steps apart.  Sweep ``seed`` over many cores for independent replicas: GRACE
+    on CPU scales poorly with threads, so one core per trajectory is the
+    efficient way to use a node.  The calculator is built inside the node from
+    the model name, as a TensorFlow calculator cannot be sent to a Slurm job.
+
+    Parameters
+    ----------
+    structure : Atoms
+        Starting supercell.
+    model : GraceModel
+        GRACE model name.
+    temperature : float
+        Target temperature in K.
+    pressure : float
+        Target pressure in GPa.
+    timestep_fs, tdamp_fs, pdamp_fs : float
+        Time step, thermostat and barostat damping times in fs.
+    n_equilibration : int
+        Steps before the first snapshot.
+    n_snapshots, snapshot_interval : int
+        Number of snapshots and the steps between them.
+    seed : int
+        Seed of the initial velocities; the replica label.
+    trace_interval : int
+        Steps between rows of the returned trace.
+
+    Returns
+    -------
+    snapshots : list[Atoms]
+        Plain structures; ``atoms.info`` holds ``step``, ``energy_pot`` (eV, the
+        GRACE energy), ``temperature`` (K) and ``seed``.
+    trace : dict[str, list]
+        Columns ``seed, step, epot_per_atom, temperature, volume_per_atom`` and
+        the cell parameters ``a, b, c, alpha, beta, gamma``, to check
+        equilibration and that the structure did not transform.  A dict, not a
+        DataFrame, because ``IterToDataFrame`` spreads DataFrame outputs into
+        rows; ``CombineReplicas`` turns the dicts into one DataFrame.
+    """
+    import os
+
+    os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
+    import numpy as np
+    from ase import units
+    from ase.md.nose_hoover_chain import MTKNPT
+    from ase.md.velocitydistribution import MaxwellBoltzmannDistribution, Stationary
+    from tensorpotential.calculator import grace_fm
+
+    atoms = structure.copy()
+    atoms.calc = grace_fm(model)
+    MaxwellBoltzmannDistribution(
+        atoms, temperature_K=temperature, rng=np.random.default_rng(seed)
+    )
+    Stationary(atoms)
+    dyn = MTKNPT(
+        atoms,
+        timestep=timestep_fs * units.fs,
+        temperature_K=temperature,
+        pressure_au=pressure * units.GPa,
+        tdamp=tdamp_fs * units.fs,
+        pdamp=pdamp_fs * units.fs,
+    )
+
+    rows = []
+
+    def record():
+        a, b, c, alpha, beta, gamma = atoms.cell.cellpar()
+        rows.append(
+            {
+                "seed": seed,
+                "step": dyn.nsteps,
+                "epot_per_atom": atoms.get_potential_energy() / len(atoms),
+                "temperature": atoms.get_temperature(),
+                "volume_per_atom": atoms.get_volume() / len(atoms),
+                "a": a,
+                "b": b,
+                "c": c,
+                "alpha": alpha,
+                "beta": beta,
+                "gamma": gamma,
+            }
+        )
+
+    dyn.attach(record, interval=trace_interval)
+    snapshots = []
+    dyn.run(n_equilibration)
+    for i in range(n_snapshots):
+        if i:
+            dyn.run(snapshot_interval)
+        snapshot = atoms.copy()
+        snapshot.info = {
+            "step": dyn.nsteps,
+            "energy_pot": float(atoms.get_potential_energy()),
+            "temperature": float(atoms.get_temperature()),
+            "seed": seed,
+        }
+        snapshots.append(snapshot)
+    trace = {key: [row[key] for row in rows] for key in rows[0]}
+    return snapshots, trace
+
+
 @as_function_node("engine")
 def LammpsEngine(potential: str, resource_path: str = None):
     """A LAMMPS potential from the interatomic-potentials repository, as an engine.
