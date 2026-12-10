@@ -11,7 +11,7 @@ directory with a bare ``os.mkdir``.
 
 Nothing here executes a node.  What is checked is that every module holding a
 node imports, that node bodies read no undefined names, and that the node paths
-the workflows and guides refer to exist.
+the workflows and aiflow's workflow guide refer to exist.
 
 Whether the deferred ``from X import Y`` statements inside node bodies still
 resolve — where API drift hides, because a lazy import inside a function
@@ -27,14 +27,16 @@ import ast
 import builtins
 import importlib
 import importlib.resources
+import importlib.util
 import re
+from importlib.metadata import entry_points
 from pathlib import Path
 
 import pytest
 
-from aiflow_nodes.assistant_plugin import NODE_GUIDE, package_root
-
-LIBRARY_ROOT = package_root()
+LIBRARY_ROOT = Path(
+    importlib.util.find_spec("aiflow_nodes").submodule_search_locations[0]
+)
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 #: aiflow's workflow guide, which aiflow.ai ships as package data.
@@ -44,7 +46,7 @@ WORKFLOW_GUIDE = importlib.resources.files("aiflow.ai") / "guides/llm_workflow_g
 SCAN_EXCLUDE = ("__pycache__", ".ipynb_checkpoints")
 
 #: Decorators that make a callable a node: a copy of the list aiflow's node
-#: index uses (``aiflow.ai.node_library.NODE_DECORATORS``, not public).  Keep it
+#: discovery uses (``aiflow.discovery.sources._NODE_DECORATORS``, not public).  Keep it
 #: in step, or nodes made with a new decorator drop out of these checks.
 NODE_DECORATORS = (
     "as_function_node",
@@ -287,7 +289,7 @@ def _referenced_node_paths():
                     yield source, f"{module}.{name}"
 
     py_sources = sorted((REPO_ROOT / "workflows").glob("*.py"))
-    doc_sources = [WORKFLOW_GUIDE, NODE_GUIDE]
+    doc_sources = [WORKFLOW_GUIDE]
     for path in py_sources + doc_sources:
         if not path.is_file():
             continue
@@ -330,3 +332,12 @@ def test_the_library_index_is_not_empty():
     assert len(NODE_MODULES) > 50
     assert len(PACKAGE_MODULES) > 10
     assert len(REFERENCED_NODE_PATHS) > 20
+
+
+def test_the_library_is_registered_with_aiflows_node_discovery():
+    """aiflow finds the library through this entry point, by its package name."""
+    registered = {
+        ep.name: ep.value.split(":")[0].split(".")[0]
+        for ep in entry_points(group="aiflow.node_libraries")
+    }
+    assert registered.get("aiflow_nodes") == LIBRARY_ROOT.name
