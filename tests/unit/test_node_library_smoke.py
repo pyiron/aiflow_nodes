@@ -11,7 +11,7 @@ directory with a bare ``os.mkdir``.
 
 Nothing here executes a node.  What is checked is that every module holding a
 node imports, that node bodies read no undefined names, and that the node paths
-the workflows and guides refer to exist.
+the workflows and aiflow's workflow guide refer to exist.
 
 Whether the deferred ``from X import Y`` statements inside node bodies still
 resolve — where API drift hides, because a lazy import inside a function
@@ -29,6 +29,7 @@ import importlib
 import importlib.resources
 import importlib.util
 import re
+from importlib.metadata import entry_points
 from pathlib import Path
 
 import pytest
@@ -331,3 +332,12 @@ def test_the_library_index_is_not_empty():
     assert len(NODE_MODULES) > 50
     assert len(PACKAGE_MODULES) > 10
     assert len(REFERENCED_NODE_PATHS) > 20
+
+
+def test_the_library_is_registered_with_aiflows_node_discovery():
+    """aiflow finds the library through this entry point, by its package name."""
+    registered = {
+        ep.name: ep.value.split(":")[0].split(".")[0]
+        for ep in entry_points(group="aiflow.node_libraries")
+    }
+    assert registered.get("aiflow_nodes") == LIBRARY_ROOT.name
