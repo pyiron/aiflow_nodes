@@ -51,10 +51,4 @@ jobs:
       - name: Pylint
         run: pixi run -e test pylint
       - name: Test
-        run: |
-          pixi run -e test test
-          pixi run -e test coverage xml --rcfile=.coveragerc
-      - name: Upload coverage reports to Codecov
-        uses: codecov/codecov-action@v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
+        run: pixi run -e test test
