@@ -7,10 +7,12 @@ looks at what this library imports itself.
 """
 
 import ast
+import importlib.util
+from pathlib import Path
 
-from aiflow_nodes.assistant_plugin import package_root
-
-LIBRARY_ROOT = package_root()
+LIBRARY_ROOT = Path(
+    importlib.util.find_spec("aiflow_nodes").submodule_search_locations[0]
+)
 
 #: Directories that hold no library code, such as Jupyter's checkpoint copies.
 SKIPPED = ("__pycache__", ".ipynb_checkpoints")

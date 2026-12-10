@@ -53,9 +53,9 @@ all = [
     "aiflow_nodes[lammps,vasp,structure,thermodynamics,ml,assyst,gpaw,pyiron,database,viz]",
 ]
 
-# Lets the aiflow.ai workflow assistant compose workflows from these nodes.
+# Registers the package with aiflow's node discovery.
 [project.entry-points."aiflow.node_libraries"]
-aiflow_nodes = "aiflow_nodes.assistant_plugin:library"
+aiflow_nodes = "aiflow_nodes"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/aiflow_nodes"]
@@ -239,9 +239,8 @@ exclude = [
 ]
 
 [tool.ruff.format]
-# Ruff also formats the code blocks in Markdown.  Leave the guides as written:
-# src/aiflow_nodes/guides/node_guide.md is a prompt for the aiflow.ai
-# assistant, where the compact hand layout is deliberate.
+# Ruff also formats the code blocks in Markdown.  Leave the Markdown files as
+# written.
 exclude = ["*.md"]
 
 [tool.ruff.lint]

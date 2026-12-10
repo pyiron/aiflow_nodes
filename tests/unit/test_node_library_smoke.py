@@ -27,14 +27,15 @@ import ast
 import builtins
 import importlib
 import importlib.resources
+import importlib.util
 import re
 from pathlib import Path
 
 import pytest
 
-from aiflow_nodes.assistant_plugin import NODE_GUIDE, package_root
-
-LIBRARY_ROOT = package_root()
+LIBRARY_ROOT = Path(
+    importlib.util.find_spec("aiflow_nodes").submodule_search_locations[0]
+)
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 #: aiflow's workflow guide, which aiflow.ai ships as package data.
@@ -44,7 +45,7 @@ WORKFLOW_GUIDE = importlib.resources.files("aiflow.ai") / "guides/llm_workflow_g
 SCAN_EXCLUDE = ("__pycache__", ".ipynb_checkpoints")
 
 #: Decorators that make a callable a node: a copy of the list aiflow's node
-#: index uses (``aiflow.ai.node_library.NODE_DECORATORS``, not public).  Keep it
+#: discovery uses (``aiflow.discovery.sources._NODE_DECORATORS``, not public).  Keep it
 #: in step, or nodes made with a new decorator drop out of these checks.
 NODE_DECORATORS = (
     "as_function_node",
@@ -287,7 +288,7 @@ def _referenced_node_paths():
                     yield source, f"{module}.{name}"
 
     py_sources = sorted((REPO_ROOT / "workflows").glob("*.py"))
-    doc_sources = [WORKFLOW_GUIDE, NODE_GUIDE]
+    doc_sources = [WORKFLOW_GUIDE]
     for path in py_sources + doc_sources:
         if not path.is_file():
             continue

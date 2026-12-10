@@ -41,12 +41,12 @@ One distribution, `aiflow_nodes` (`src/aiflow_nodes/`):
 | `electrochemistry/` | Electrode/electrolyte setup, VASP CCE plugins, analysis |
 | `math_utils.py`, `dataframe.py`, `plotting.py`, `controls.py` | General-purpose nodes; control flow, executors and list nodes come from `aiflow.core.stdlib` |
 | `databases/`, `experiment/`, `machine_learning/`, `scipy_nodes/`, `thermodynamics/` | Smaller node families |
-| `assistant_plugin.py` | Registers the library with the `aiflow.ai` assistant (`aiflow.node_libraries` entry point) |
-| `guides/node_guide.md` | The library's guide for the assistant |
 
 Outside the package: `workflows/` (example and reference workflows),
 `tutorial/`, `tests/` (`unit/` mirrors the package, `integration/`, and
-`static/` test data).
+`static/` test data).  The entry point in `pyproject.toml` registers the
+package with aiflow's node discovery (`aiflow.node_libraries`), which finds it
+by package name without importing it.
 
 ## Invariants (enforced by tests or easy to break)
 
@@ -61,17 +61,10 @@ Outside the package: `workflows/` (example and reference workflows),
 - **Every node module imports and every referenced node path resolves.**
   `tests/unit/test_node_library_smoke.py` imports every node module, checks
   node bodies for undefined names, and resolves every `aiflow_nodes.…` path
-  named in `workflows/*.py`, the node guide and aiflow's workflow guide.
+  named in `workflows/*.py` and aiflow's workflow guide.
   Moving or renaming a node means updating those references.
 - **A node's hash includes its module path.**  Moving or renaming a node
   invalidates cached results.
-- **`src/aiflow_nodes/guides/node_guide.md` is a runtime prompt** for the
-  `aiflow.ai` assistant.  It must stay the only file in `guides/` (it is handed
-  to an agent with `--add-dir`), keep the sections that
-  `tests/unit/test_assistant_plugin.py` checks, and stay in step with the
-  package layout.  ruff does not format Markdown here on purpose.
-- **Describing the library must not import it.**  `assistant_plugin.py` parses
-  the sources; don't make it import node modules.
 - **Annotations are evaluated at runtime.**  Don't quote annotations in node
   signatures.
 
@@ -87,8 +80,7 @@ intended; don't guess it from general Python knowledge.  Before writing any
    `src/aiflow/ai/guides/llm_workflow_guide.md`.  In the `aiflow_env`
    workspace the aiflow clone is `../aiflow`; otherwise find it via
    `pixi run python -c "import aiflow; print(aiflow.__file__)"`.
-2. Read `src/aiflow_nodes/guides/node_guide.md` and search the package for an
-   existing node before writing a new one.
+2. Search the package for an existing node before writing a new one.
 
 Two mistakes from this repository's history:
 

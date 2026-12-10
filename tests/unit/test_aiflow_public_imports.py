@@ -20,7 +20,6 @@ PUBLIC_PACKAGES = (
     "aiflow.core.stdlib",
     "aiflow.database",
     "aiflow.database.nodes",
-    "aiflow.ai",
 )
 #: Directories that hold no code of this repository, such as Jupyter's checkpoints.
 SKIPPED = ("__pycache__", ".ipynb_checkpoints")
