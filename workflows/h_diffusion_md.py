@@ -123,8 +123,8 @@ def FreeEnergySurface(al_bulk, augmented_h_pos__al_bulk, md_output, md_input):
         augmented_positions=inner_wf.augmented_h_pos, md_input=md_input
     )
     return (
-        inner_wf.free_energy_surface,
-        inner_wf.free_energy_surface,
+        inner_wf.free_energy_surface.outputs.free_energy,
+        inner_wf.free_energy_surface.outputs.grid_centers,
         inner_wf.augmented_h_pos,
     )
 

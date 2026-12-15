@@ -268,5 +268,4 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]  # submodule imports populate the package namespace
-"workflows/whileloop.py_fix.py" = ["F821"]  # patch snippet, not runnable on its own
 "src/aiflow_nodes/electrochemistry/tb/ham.py" = ["E741"]  # l, m, n are direction cosines
