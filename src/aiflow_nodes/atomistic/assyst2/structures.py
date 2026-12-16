@@ -9,7 +9,7 @@ from aiflow.core import (
 )
 from ase import Atoms
 
-from aiflow_nodes.atomistic.structure._atoms import _ase_to_data
+from aiflow_nodes.atomistic.structure._atoms import _ase_to_data, _resolve_atoms
 
 
 @dataclass(frozen=True)
@@ -101,12 +101,28 @@ def FilterSize(
     return Stoichiometry(tuple(s for s in elements if min <= sum(s.values()) <= max))
 
 
+def _molecular_pyxtal(spacegroups, molecules, num_molecules) -> list[Atoms]:
+    """Random symmetric molecular crystals; incompatible groups are skipped."""
+    from pyxtal import pyxtal as PyXtal
+
+    structures = []
+    for group in spacegroups:
+        crystal = PyXtal(molecular=True)
+        try:
+            crystal.from_random(3, group, list(molecules), list(num_molecules))
+        except Exception:  # pylint: disable=broad-except  # pyxtal raises several incompatibility errors
+            continue
+        structures.append(crystal.to_ase())
+    return structures
+
+
 @as_function_node
 def SpaceGroupSampling(
     elements: Stoichiometry,
     spacegroups: list[int] | tuple[int, ...] | None = None,
     max_atoms: int = 4,
     max_structures: int = 10,
+    molecular: bool = False,
     store: bool = False,
 ) -> list[Atoms]:
     """
@@ -117,6 +133,8 @@ def SpaceGroupSampling(
         spacegroups (list of int): which space groups to generate; all 230 by default
         max_atoms (int): do not generate structures larger than this
         max_structures (int): generate at most this many structures
+        molecular (bool): treat the keys of the compositions as molecules (e.g.
+            ``{"H2O": 4}``) and place intact molecules instead of single atoms
     Returns:
         list of Atoms: generated structures
     """
@@ -139,9 +157,11 @@ def SpaceGroupSampling(
                 f"{s}{n}" for s, n in zip(symbols, num_ions, strict=False)
             )
             bar.set_description(stoich_str)
-            structures += [
-                _ase_to_data(s["atoms"]) for s in pyxtal(spacegroups, symbols, num_ions)
-            ]
+            if molecular:
+                generated = _molecular_pyxtal(spacegroups, symbols, num_ions)
+            else:
+                generated = [s["atoms"] for s in pyxtal(spacegroups, symbols, num_ions)]
+            structures += [_ase_to_data(s) for s in generated]
             if len(structures) > max_structures:
                 structures = structures[:max_structures]
                 break
@@ -206,6 +226,7 @@ def SaveStructures(structures: list[Atoms], filename: str):
 
     import pandas as pd
 
+    structures = [_resolve_atoms(s) for s in structures]
     df = pd.DataFrame(
         [
             {
