@@ -1,20 +1,8 @@
 name: default
 channels:
-- conda-forge
-- nodefaults
+  - conda-forge
 dependencies:
-- coverage *
-- pytest >=8
-- pylint >=4.1,<5
-- ruff ==0.17.5
-- pre-commit *
-- deptry >=0.25.1,<0.26
-- python 3.12.*
-- pip
-- pip:
-  - aiflow @ git+https://github.com/pyiron/aiflow.git@719dc1a2fcb97c26e40240eaae34fea0225d3266
-  - aiflow
-  - -e .
+  - python=3.12
   - ase>=3.26
   - cloudpickle
   - executorlib
@@ -26,6 +14,7 @@ dependencies:
   - pyyaml
   - scipy
   - tqdm
-variables:
-  GLIBC_TUNABLES: glibc.rtld.execstack=2
-
+  - pip
+  - pip:
+    - aiflow @ git+https://github.com/pyiron/aiflow.git@main
+    - -e .
