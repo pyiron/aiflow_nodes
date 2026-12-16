@@ -16,5 +16,5 @@ dependencies:
   - tqdm
   - pip
   - pip:
-    - aiflow @ git+https://github.com/pyiron/aiflow.git@main
-    - -e ../
+    - aiflow[all] @ git+https://github.com/pyiron/aiflow.git@main
+    - -e ../[all]
