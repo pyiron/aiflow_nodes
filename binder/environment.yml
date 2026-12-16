@@ -17,4 +17,4 @@ dependencies:
   - pip
   - pip:
     - aiflow @ git+https://github.com/pyiron/aiflow.git@main
-    - -e .
+    - -e ../
