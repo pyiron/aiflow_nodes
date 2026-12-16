@@ -1,6 +1,6 @@
 """Linear ACE potential for water, fitted to the ASSYST set of ``water_assyst``.
 
-Reads the labelled structures (GRACE energies and forces) saved by
+Reads the labelled structures (reference energies and forces) saved by
 ``water_assyst``, fits a linear ACE (pyace) on a training split, reports
 energy and force errors on the training and test splits, and saves the
 potential as ``.yaml`` and ``.yace`` in ``Linear_ace_potentials/``.

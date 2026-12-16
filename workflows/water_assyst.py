@@ -1,8 +1,8 @@
 """ASSYST training set of intact water molecules for a machine-learning potential.
 
 Random symmetric molecular crystals of H2O (pyxtal, via ASSYST) are relaxed with
-GRACE at constant volume and fully, perturbed with rigid-molecule rattles and
-strains, combined into one set, labelled with GRACE and saved with energies and forces.
+the ACE water potential (or a GRACE model) at constant volume and fully, perturbed with rigid-molecule rattles and
+strains, combined into one set, labelled with it and saved with energies and forces.
 
 The sizes below are small so that the workflow runs in minutes; for a real
 training set use e.g. max_ion=8 and samples=5. max_structures stops the
@@ -32,7 +32,7 @@ from aiflow_nodes.atomistic.calculator.ase import (
     Relax,
     Static,
 )
-from aiflow_nodes.atomistic.engine.ase import GRACE
+from aiflow_nodes.atomistic.engine.mlip import MLIPEngine
 from aiflow_nodes.atomistic.structure.view import Plot3d
 from aiflow_nodes.dataframe import GetColumnFromDataFrame
 from aiflow_nodes.plotting import Histogram, InputPlotOptions
@@ -42,19 +42,26 @@ wf = Workflow("water_assyst")
 # Compositions: Z = 1 ... 4 water molecules per cell
 wf.Molecules = ElementInput(element="H2O", min_ion=1, max_ion=4)
 
-wf.GRACE = GRACE(model="GRACE-FS-OAM")
+# The potential for relaxation and labelling: the revPBE-D3 ACE potential for water
+# of Ibrahim et al. (arXiv:2601.12947, https://doi.org/10.5281/zenodo.18291473);
+# the path is relative to the working directory. For a GRACE foundation model use
+# MLIPEngine(model="GRACE-FS-OAM") instead.
+wf.Engine = MLIPEngine(
+    model="ACE",
+    ace_potential_file="ACE_water_revPBE-D3_potential/interim_potential_ladder_step_1.yace",
+)
 
 wf.VolumeSettings = GenericOptimizerSettings()
 wf.FullSettings = GenericOptimizerSettings(max_steps=1000)
 
 # Calculator templates; the structure is set by MapCalculatorOnStructures
-wf.Static = Static(structure="NotData", engine=wf.GRACE)
+wf.Static = Static(structure="NotData", engine=wf.Engine)
 wf.Static.inputs.add(
     "store", port_type=bool, default=False, value=False, has_explicit_default=True
 )
 
 wf.RelaxVolume = Relax(
-    structure="NotData", engine=wf.GRACE, opt_parameters=wf.VolumeSettings
+    structure="NotData", engine=wf.Engine, opt_parameters=wf.VolumeSettings
 )
 wf.RelaxVolume.inputs.add(
     "store", port_type=bool, default=False, value=False, has_explicit_default=True
@@ -62,7 +69,7 @@ wf.RelaxVolume.inputs.add(
 
 wf.RelaxFull = Relax(
     structure="NotData",
-    engine=wf.GRACE,
+    engine=wf.Engine,
     opt_parameters=wf.FullSettings,
     opt_mode="full",
 )
@@ -112,7 +119,7 @@ wf.Stretch = StretchMolecules(
     structures=wf.FullyRelaxedStructures, hydro=0.1, shear=0.05, samples=2
 )
 
-# Combine all stages into the training set and label it with GRACE
+# Combine all stages into the training set and label it
 wf.TrainingSet = CombineStructureSets(
     spacegroups=wf.SpaceGroupSampling,
     volume_relax=wf.VolumeRelaxedStructures,
@@ -132,13 +139,14 @@ wf.Labels.inputs.add(
     "store", port_type=bool, default=False, value=True, has_explicit_default=True
 )
 
-# Drop the strongly compressed or strained tail (energy per atom above the
-# lowest one in eV, largest atomic force in eV/Å) before saving and plotting
+# Optional: drop the strongly compressed or strained tail. Both limits are off, so
+# all structures are kept; e.g. max_energy_above_min=0.5 (eV/atom above the
+# lowest) and max_force=5.0 (eV/Å, largest atomic force) remove the extremes.
 wf.Filtered = FilterLabelledStructures(
-    df=wf.Labels, max_energy_above_min=0.5, max_force=5.0
+    df=wf.Labels, max_energy_above_min=None, max_force=None
 )
 
-# Save structures with GRACE energies and forces, ready for fitting (see water_ace_fit)
+# Save structures with energies and forces, ready for fitting (see water_ace_fit)
 wf.SaveLabelledStructures = SaveLabelledStructures(
     df=wf.Filtered, filename="water_assyst_training_set"
 )
@@ -146,8 +154,8 @@ wf.SaveLabelledStructures = SaveLabelledStructures(
 # Energy per water molecule, so that cells of different size are comparable;
 # the dashed line marks the energy of one isolated, relaxed molecule
 wf.Energies = EnergyPerMolecule(df=wf.Filtered)
-wf.IsolatedWater = IsolatedMoleculeEnergy(engine=wf.GRACE, molecule="H2O")
-wf.PlotOptions = InputPlotOptions(legend_label="GRACE energy per H2O")
+wf.IsolatedWater = IsolatedMoleculeEnergy(engine=wf.Engine, molecule="H2O")
+wf.PlotOptions = InputPlotOptions(legend_label="energy per H2O")
 wf.Histogram = Histogram(
     x=wf.Energies,
     options=wf.PlotOptions,

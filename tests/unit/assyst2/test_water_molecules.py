@@ -205,3 +205,43 @@ def test_histogram_marks_a_reference_line():
     ax = fig.axes[0]
     assert [line.get_xdata()[0] for line in ax.lines] == [2.5]
     assert [t.get_text() for t in ax.get_legend().get_texts()] == ["reference"]
+
+
+def test_mlip_engine_switches_to_an_ace_file(tmp_path):
+    from ase.build import molecule
+    from pyace import create_multispecies_basis_config
+
+    from aiflow_nodes.atomistic.engine.mlip import MLIPEngine
+    from aiflow_nodes.atomistic.ml_potentials.fitting.linearfit import (
+        ParameterizePotentialConfig,
+    )
+
+    config = ParameterizePotentialConfig._original_func(
+        nrad_max=(4, 2, 1, 1),
+        l_max=(0, 2, 1, 1),
+        number_of_functions_per_element=5,
+        rcut=4.0,
+    )
+    config.elements = ["H", "O"]
+    path = tmp_path / "tiny.yaml"
+    create_multispecies_basis_config(config.to_dict()).save(str(path))
+
+    engine = MLIPEngine(model="ACE", ace_potential_file=str(path)).run()
+    atoms = molecule("H2O")
+    atoms.calc = engine.calculator
+    assert np.isfinite(atoms.get_potential_energy())
+
+
+def test_mlip_engine_ace_needs_a_file():
+    from aiflow_nodes.atomistic.engine.mlip import MLIPEngine
+
+    with pytest.raises(ValueError, match="ace_potential_file"):
+        MLIPEngine._original_func(model="ACE")
+
+
+def test_mlip_engine_names_the_missing_ace_file(tmp_path):
+    from aiflow_nodes.atomistic.engine.mlip import MLIPEngine
+
+    missing = tmp_path / "nothing.yace"
+    with pytest.raises(FileNotFoundError, match="nothing.yace"):
+        MLIPEngine._original_func(model="ACE", ace_potential_file=str(missing))
