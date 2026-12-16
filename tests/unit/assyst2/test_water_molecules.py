@@ -102,9 +102,8 @@ def test_keep_intact_water_drops_proton_transfer(crystals):
     from aiflow_nodes.atomistic.assyst2.molecules import KeepIntactWater
 
     broken = _resolve_atoms(crystals[0]).copy()
-    o = list(broken.symbols).index("O")
-    h = [i for i, s in enumerate(broken.symbols) if s == "H"][-1]
-    # put an H of another molecule next to this O, away from its own O
+    (o, *_), (_, h, _) = _water_molecules(broken)
+    # put an H of the other molecule next to this O, away from its own O
     broken.positions[h] = broken.positions[o] + (0.5, 0.5, 0.5)
     kept = KeepIntactWater(structures=[crystals[0], broken]).run()
     assert len(kept) == 1

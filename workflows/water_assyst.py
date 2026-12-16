@@ -10,7 +10,7 @@ sampling after the composition that exceeds it, so keep it above the total.
 """
 
 from aiflow.core import Workflow
-from aiflow.core.stdlib.utilities import GetItem
+from aiflow.core.stdlib import GetItem
 
 from aiflow_nodes.atomistic.assyst2.molecules import (
     EnergyPerMolecule,
