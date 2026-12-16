@@ -49,14 +49,12 @@ def fcc_energy(a: float = 3.6, D: float = 0.35, alpha: float = 1.6, r0: float = 
     return float(a), float(volume), float(e)
 
 
-def ev_sweep(a_values=None):
-    """Equation-of-state sweep: one IterToDataFrame call over lattice parameter."""
-    if a_values is None:
-        a_values = list(np.linspace(3.0, 4.0, 21))
-    wf = Workflow("ev_sweep")
-    wf.template = fcc_energy(D=0.35, alpha=1.6, r0=2.55)
-    wf.sweep = IterToDataFrame(node=wf.template, input_label="a", values=a_values)
-    return wf.run()
+# Equation-of-state sweep: one IterToDataFrame call over the lattice parameter.
+wf = Workflow("app3_materials_ev_sweep")
+wf.template = fcc_energy(D=0.35, alpha=1.6, r0=2.55)
+wf.sweep = IterToDataFrame(
+    node=wf.template, input_label="a", values=np.linspace(3.0, 4.0, 21).tolist()
+)
 
 
 def birch_murnaghan_fit(volume, energy):
@@ -81,7 +79,7 @@ def birch_murnaghan_fit(volume, energy):
 
 
 if __name__ == "__main__":
-    df = ev_sweep()
+    df = wf.run()["sweep"]["df"]
     print("=== Energy-volume sweep (fcc Morse) ===")
     print(df[["a", "volume", "energy"]].round(4).to_string(index=False))
     fit = birch_murnaghan_fit(df["volume"], df["energy"])
