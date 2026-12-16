@@ -2,7 +2,7 @@
 
 Random symmetric molecular crystals of H2O (pyxtal, via ASSYST) are relaxed with
 GRACE at constant volume and fully, perturbed with rigid-molecule rattles and
-strains, combined into one set, labelled with GRACE and saved.
+strains, combined into one set, labelled with GRACE and saved with energies and forces.
 
 The sizes below are small so that the workflow runs in minutes; for a real
 training set use e.g. max_ion=8 and samples=5. max_structures stops the
@@ -14,6 +14,7 @@ from aiflow.core.stdlib.utilities import GetItem
 
 from aiflow_nodes.atomistic.assyst2.molecules import (
     EnergyPerMolecule,
+    IsolatedMoleculeEnergy,
     KeepIntactWater,
     RattleMolecules,
     StretchMolecules,
@@ -21,7 +22,8 @@ from aiflow_nodes.atomistic.assyst2.molecules import (
 from aiflow_nodes.atomistic.assyst2.structures import (
     CombineStructureSets,
     ElementInput,
-    SaveStructures,
+    FilterLabelledStructures,
+    SaveLabelledStructures,
     SpaceGroupSampling,
 )
 from aiflow_nodes.atomistic.calculator.ase import (
@@ -110,17 +112,13 @@ wf.Stretch = StretchMolecules(
     structures=wf.FullyRelaxedStructures, hydro=0.1, shear=0.05, samples=2
 )
 
-# Combine all stages into the training set, save it and label it with GRACE
+# Combine all stages into the training set and label it with GRACE
 wf.TrainingSet = CombineStructureSets(
     spacegroups=wf.SpaceGroupSampling,
     volume_relax=wf.VolumeRelaxedStructures,
     full_relax=wf.FullyRelaxedStructures,
     rattle=wf.Rattle,
     stretch=wf.Stretch,
-)
-
-wf.SaveStructures = SaveStructures(
-    structures=wf.TrainingSet, filename="water_assyst_training_set"
 )
 
 wf.Labels = MapCalculatorOnStructures(
@@ -134,10 +132,28 @@ wf.Labels.inputs.add(
     "store", port_type=bool, default=False, value=True, has_explicit_default=True
 )
 
-# Energy per water molecule, so that cells of different size are comparable
-wf.Energies = EnergyPerMolecule(df=wf.Labels)
+# Drop the strongly compressed or strained tail (energy per atom above the
+# lowest one in eV, largest atomic force in eV/Å) before saving and plotting
+wf.Filtered = FilterLabelledStructures(
+    df=wf.Labels, max_energy_above_min=0.5, max_force=5.0
+)
+
+# Save structures with GRACE energies and forces, ready for fitting (see water_ace_fit)
+wf.SaveLabelledStructures = SaveLabelledStructures(
+    df=wf.Filtered, filename="water_assyst_training_set"
+)
+
+# Energy per water molecule, so that cells of different size are comparable;
+# the dashed line marks the energy of one isolated, relaxed molecule
+wf.Energies = EnergyPerMolecule(df=wf.Filtered)
+wf.IsolatedWater = IsolatedMoleculeEnergy(engine=wf.GRACE, molecule="H2O")
 wf.PlotOptions = InputPlotOptions(legend_label="GRACE energy per H2O")
-wf.Histogram = Histogram(x=wf.Energies, options=wf.PlotOptions)
+wf.Histogram = Histogram(
+    x=wf.Energies,
+    options=wf.PlotOptions,
+    vline=wf.IsolatedWater,
+    vline_label="isolated H2O molecule",
+)
 
 # Inspect an individual structure of the training set (change `index`)
 wf.Structure = GetItem(obj=wf.TrainingSet, index=0)

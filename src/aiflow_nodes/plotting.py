@@ -342,22 +342,26 @@ def Histogram(
     x: list | np.ndarray | None,
     bins: int = 50,
     options: InputPlotOptions | None = None,
+    vline: float | None = None,
+    vline_label: str = "",
 ):
     """
-    Plot a histogram.
+    Plot a histogram, optionally with a vertical reference line at `vline`.
     """
     if options is None:
         options = InputPlotOptions().run()
     from matplotlib import pyplot as plt
 
     fig, ax = plt.subplots()
-    ax.hist(x, bins=bins, color=options.color)
+    ax.hist(x, bins=bins, color=options.color, label=options.legend_label or None)
+    if vline is not None:
+        ax.axvline(vline, color="k", ls="--", label=vline_label or None)
 
     # Apply options
     if options.title:
         ax.set_title(options.title)
-    if options.legend_label:
-        ax.legend([options.legend_label])
+    if options.legend_label or (vline is not None and vline_label):
+        ax.legend()
     if options.log_x:
         ax.set_xscale("log")
     if options.log_y:

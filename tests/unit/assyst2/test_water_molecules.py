@@ -108,3 +108,100 @@ def test_keep_intact_water_drops_proton_transfer(crystals):
     broken.positions[h] = broken.positions[o] + (0.5, 0.5, 0.5)
     kept = KeepIntactWater(structures=[crystals[0], broken]).run()
     assert len(kept) == 1
+
+
+def test_labelled_structures_are_readable_by_the_ace_fit(crystals, tmp_path):
+    import pandas as pd
+
+    from aiflow_nodes.atomistic.assyst2.structures import SaveLabelledStructures
+    from aiflow_nodes.atomistic.ml_potentials.fitting.linearfit import (
+        ReadPickledDatasetAsDataframe,
+    )
+
+    n = len(crystals)
+    labels = pd.DataFrame(
+        {
+            "structure": crystals,
+            "energy": np.linspace(-15.0, -14.0, n),
+            "forces": [np.zeros((len(_resolve_atoms(c)), 3)) for c in crystals],
+        }
+    )
+    path = SaveLabelledStructures(df=labels, filename=str(tmp_path / "set")).run()
+    assert path.endswith(".pckl.gz")
+
+    df = ReadPickledDatasetAsDataframe(file_path=path, compression="gzip").run()
+    assert len(df) == n
+    assert {"ase_atoms", "NUMBER_OF_ATOMS", "energy_corrected", "forces", "pbc"} <= set(
+        df.columns
+    )
+    assert (df["NUMBER_OF_ATOMS"] == 6).all()
+    np.testing.assert_allclose(df["energy_corrected"], labels["energy"])
+
+
+def test_labelled_structures_need_forces(crystals, tmp_path):
+    import pandas as pd
+
+    from aiflow_nodes.atomistic.assyst2.structures import SaveLabelledStructures
+
+    with pytest.raises(ValueError, match="forces"):
+        SaveLabelledStructures._original_func(
+            df=pd.DataFrame({"structure": crystals, "energy": [0.0] * len(crystals)}),
+            filename=str(tmp_path / "set"),
+        )
+
+
+def _labelled(crystals, energies, force_scale):
+    import pandas as pd
+
+    return pd.DataFrame(
+        {
+            "structure": crystals,
+            "energy": energies,
+            "forces": [
+                np.full((len(_resolve_atoms(c)), 3), s)
+                for c, s in zip(crystals, force_scale, strict=True)
+            ],
+        }
+    )
+
+
+def test_filter_drops_high_energy_and_high_force(crystals):
+    from aiflow_nodes.atomistic.assyst2.structures import FilterLabelledStructures
+
+    n = 5
+    crystals = [crystals[0]] * n  # 6 atoms each
+    # energies per atom: 0, 0.1, 1.0 and (n - 3) x 0 eV above the minimum
+    energies = np.array([0.0, 0.6, 6.0] + [0.0] * (n - 3))
+    forces = [0.1] * n
+    forces[-1] = 5.0  # |f| = 5 * sqrt(3) per atom
+    df = _labelled(crystals, energies, forces)
+
+    both = FilterLabelledStructures(
+        df=df, max_energy_above_min=0.5, max_force=1.0
+    ).run()
+    expected = [i for i in range(n) if i not in (2, n - 1)]
+    assert list(both["energy"]) == [energies[i] for i in expected]
+    assert list(both.index) == list(range(len(expected)))
+
+    assert len(FilterLabelledStructures(df=df).run()) == n  # no limits, no change
+    assert len(FilterLabelledStructures(df=df, max_force=1.0).run()) == n - 1
+
+
+def test_filter_needs_forces(crystals):
+    import pandas as pd
+
+    from aiflow_nodes.atomistic.assyst2.structures import FilterLabelledStructures
+
+    with pytest.raises(ValueError, match="forces"):
+        FilterLabelledStructures._original_func(
+            df=pd.DataFrame({"structure": crystals, "energy": [0.0] * len(crystals)})
+        )
+
+
+def test_histogram_marks_a_reference_line():
+    from aiflow_nodes.plotting import Histogram
+
+    fig = Histogram(x=[1.0, 2.0, 3.0], vline=2.5, vline_label="reference").run()
+    ax = fig.axes[0]
+    assert [line.get_xdata()[0] for line in ax.lines] == [2.5]
+    assert [t.get_text() for t in ax.get_legend().get_texts()] == ["reference"]

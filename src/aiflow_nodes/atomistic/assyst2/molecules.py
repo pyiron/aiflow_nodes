@@ -186,3 +186,28 @@ def KeepIntactWater(structures: list[Atoms]) -> list[Atoms]:
             len(structures),
         )
     return intact
+
+
+@as_function_node("energy")
+def IsolatedMoleculeEnergy(
+    engine, molecule: str = "H2O", fmax: float = 0.01, max_steps: int = 200
+) -> float:
+    """Energy of a single relaxed molecule in vacuum, to mark the gas-phase limit.
+
+    Args:
+        engine: engine providing the calculator, e.g. ``GRACE``
+        molecule (str): name of an ``ase.build.molecule`` structure
+        fmax (float): force convergence criterion in eV/Å
+        max_steps (int): maximum number of relaxation steps
+    Returns:
+        float: total energy in eV of the relaxed molecule
+    """
+    from ase.build import molecule as build_molecule
+    from ase.optimize import LBFGS
+
+    atoms = build_molecule(molecule)
+    atoms.center(vacuum=10.0)
+    atoms.pbc = False
+    atoms.calc = engine.calculator
+    LBFGS(atoms, logfile=None).run(fmax=fmax, steps=max_steps)
+    return atoms.get_potential_energy()

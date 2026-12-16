@@ -244,3 +244,108 @@ def SaveStructures(structures: list[Atoms], filename: str):
         os.makedirs(dirname, exist_ok=True)
     df.to_pickle(filename)
     return filename
+
+
+@as_function_node("path")
+def SaveLabelledStructures(df: pd.DataFrame, filename: str):
+    """Save structures with their reference energies and forces for potential fitting.
+
+    The pickled dataframe can be read by ``ReadPickledDatasetAsDataframe``
+    (``atomistic.ml_potentials.fitting.linearfit``). Columns are:
+        'name': a structure label
+        'ase_atoms': the ASE object for the actual structure
+        'NUMBER_OF_ATOMS': the number of atoms inside the structure
+        'energy_corrected': total energy in eV
+        'forces': forces in eV/Å, shape (number of atoms, 3)
+        'stress': stress, if present in `df`
+        'pbc': True if the structure is periodic in all directions
+
+    If `filename` does not end with 'pckl.gz', it is added.
+
+    Args:
+        df (DataFrame): needs the columns 'structure', 'energy' and 'forces', as
+            returned by ``MapCalculatorOnStructures`` with ``t_forces=True`` and
+            ``store_structures=True``
+        filename (str): path where the dataframe is written to
+    """
+    import os.path
+
+    import numpy as np
+    import pandas as pd
+
+    missing = {"structure", "energy", "forces"} - set(df.columns)
+    if missing:
+        raise ValueError(f"df lacks the columns {sorted(missing)}")
+
+    atoms = [_resolve_atoms(s) for s in df["structure"]]
+    out = pd.DataFrame(
+        {
+            "name": [
+                a.info.get("label", f"structure_{i}") for i, a in enumerate(atoms)
+            ],
+            "ase_atoms": atoms,
+            "NUMBER_OF_ATOMS": [len(a) for a in atoms],
+            "energy_corrected": np.asarray(df["energy"], dtype=float),
+            "forces": [np.asarray(f, dtype=float) for f in df["forces"]],
+            "pbc": [bool(a.pbc.all()) for a in atoms],
+        }
+    )
+    if "stress" in df.columns:
+        out["stress"] = list(df["stress"])
+    if not filename.endswith("pckl.gz"):
+        filename += ".pckl.gz"
+    dirname = os.path.dirname(filename)
+    if dirname:
+        os.makedirs(dirname, exist_ok=True)
+    out.to_pickle(filename)
+    return filename
+
+
+@as_function_node("filtered")
+def FilterLabelledStructures(
+    df: pd.DataFrame,
+    max_energy_above_min: float | None = None,
+    max_force: float | None = None,
+) -> pd.DataFrame:
+    """Drop structures with too high energies or forces.
+
+    Random ASSYST structures include strongly compressed or strained ones whose
+    energies and forces dominate a fit; this removes that tail.
+
+    Args:
+        df (DataFrame): needs the columns 'structure', 'energy' and 'forces', as
+            returned by ``MapCalculatorOnStructures`` with ``t_forces=True`` and
+            ``store_structures=True``
+        max_energy_above_min (float): keep structures whose energy per atom is at
+            most this many eV above the lowest energy per atom in `df`; no limit
+            if None
+        max_force (float): keep structures whose largest atomic force (norm, in
+            eV/Å) is at most this; no limit if None
+    Returns:
+        DataFrame: the rows that pass both limits, with a fresh index
+    """
+    import logging
+
+    import numpy as np
+
+    missing = {"structure", "energy", "forces"} - set(df.columns)
+    if missing:
+        raise ValueError(f"df lacks the columns {sorted(missing)}")
+
+    keep = np.ones(len(df), dtype=bool)
+    if max_energy_above_min is not None and len(df) > 0:
+        n_atoms = np.array([len(_resolve_atoms(s)) for s in df["structure"]])
+        epa = np.asarray(df["energy"], dtype=float) / n_atoms
+        keep &= epa - epa.min() <= max_energy_above_min
+    if max_force is not None:
+        largest = np.array(
+            [np.linalg.norm(np.asarray(f), axis=1).max() for f in df["forces"]]
+        )
+        keep &= largest <= max_force
+    if not keep.all():
+        logging.warning(
+            "Dropped %d of %d structures with too high energy or force.",
+            int((~keep).sum()),
+            len(df),
+        )
+    return df[keep].reset_index(drop=True)
