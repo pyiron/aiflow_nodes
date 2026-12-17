@@ -13,6 +13,18 @@ import numpy as np
 import pandas as pd
 from aiflow.core import Node, as_function_node, run_sweep, sweep_records
 
+from aiflow_nodes._deprecated import stdlib_reexports
+
+__getattr__ = stdlib_reexports(
+    __name__,
+    {
+        "GetAttribute": "GetAttribute",
+        "Or": "Or",
+        "Print": "Print",
+        "branch": "Branch",
+    },
+)
+
 
 def _expand_dataclass_columns(columns: dict, outputs: list[str]) -> dict:
     """Replace every output column of dataclass instances by one column per field."""
