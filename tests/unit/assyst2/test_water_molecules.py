@@ -244,3 +244,61 @@ def test_mlip_engine_names_the_missing_ace_file(tmp_path):
     missing = tmp_path / "nothing.yace"
     with pytest.raises(FileNotFoundError, match="nothing.yace"):
         MLIPEngine._original_func(model="ACE", ace_potential_file=str(missing))
+
+
+def _fingerprint(structures):
+    """Cells and positions of all structures, for comparing two runs."""
+    out = []
+    for structure in structures:
+        atoms = _resolve_atoms(structure)
+        out.append(np.concatenate([atoms.cell.array.ravel(), atoms.positions.ravel()]))
+    return out
+
+
+def _same(first, second):
+    return len(first) == len(second) and all(
+        np.allclose(a, b) for a, b in zip(first, second, strict=True)
+    )
+
+
+def _perturb(node, crystals, **kwargs):
+    return node(structures=crystals, samples=3, **kwargs).run()
+
+
+@pytest.mark.parametrize(
+    "node, kwargs",
+    [
+        (RattleMolecules, {"sigma": 0.2, "angle": 0.2}),
+        (StretchMolecules, {"hydro": 0.1, "shear": 0.05}),
+    ],
+    ids=["RattleMolecules", "StretchMolecules"],
+)
+def test_molecule_perturbations_are_reproducible(crystals, node, kwargs):
+    first = _fingerprint(_perturb(node, crystals, seed=7, **kwargs))
+    again = _fingerprint(_perturb(node, crystals, seed=7, **kwargs))
+    other = _fingerprint(_perturb(node, crystals, seed=8, **kwargs))
+    assert _same(first, again)
+    assert not _same(first, other)
+    # the samples of one run are different draws
+    assert not np.allclose(first[0], first[1])
+
+
+@pytest.mark.parametrize("element, molecular", [("H2O", True), ("Cu", False)])
+def test_sampling_is_reproducible(element, molecular):
+    elements = ElementInput(element=element, min_ion=2, max_ion=2).run()
+
+    def sample(seed):
+        return _fingerprint(
+            SpaceGroupSampling(
+                elements=elements,
+                spacegroups=[1, 2, 4],
+                max_structures=3,
+                molecular=molecular,
+                seed=seed,
+            ).run()
+        )
+
+    first = sample(3)
+    assert len(first) > 0
+    assert _same(first, sample(3))
+    assert not _same(first, sample(4))

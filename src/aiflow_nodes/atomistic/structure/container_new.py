@@ -336,7 +336,6 @@ class StructureContainer:
     Core Structure Data:
       - structure: Atoms object (the atomic structure)
       - unique_id: Unique identifier string
-      - creation_timestamp: datetime of creation
 
     Lineage Tracking (top level):
       - pristine_structure_index: Absolute index of original pristine ancestor
@@ -384,7 +383,6 @@ class StructureContainer:
                     "operations_short": s.get("operations_short", ""),
                     "events": s["events"],
                     "metadata": s["metadata"],
-                    "creation_timestamp": s["creation_timestamp"],
                 }
             )
         return pd.DataFrame(df_data)
@@ -436,8 +434,6 @@ class StructureContainer:
         int
             Absolute row index of the (possibly pre-existing) pristine entry
         """
-        from datetime import datetime
-
         import numpy as np
 
         atoms = ensure_uids(atoms)
@@ -472,7 +468,6 @@ class StructureContainer:
             "operations_short": "pristine",
             "events": [],
             "metadata": metadata or {},
-            "creation_timestamp": datetime.now(),
         }
         self._structures.append(entry)
         return len(self._structures) - 1
@@ -512,8 +507,6 @@ class StructureContainer:
         int
             Absolute row index of the newly added defect entry
         """
-        from datetime import datetime
-
         uid = unique_id or f"defect_{len(self._structures)}"
         operations_short = self._make_operations_short(events)
 
@@ -529,7 +522,6 @@ class StructureContainer:
             "operations_short": operations_short,
             "events": events,
             "metadata": metadata or {},
-            "creation_timestamp": datetime.now(),
         }
         self._structures.append(entry)
         return len(self._structures) - 1

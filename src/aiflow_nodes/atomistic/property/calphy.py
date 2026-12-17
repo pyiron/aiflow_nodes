@@ -1,7 +1,5 @@
 import contextlib
 import os
-import random
-import string
 import warnings
 from dataclasses import asdict, dataclass, replace
 
@@ -284,8 +282,19 @@ def BuildCalphySystem(
     )
 
 
-def _generate_random_string(length: str) -> str:
-    return "".join(random.choices(string.ascii_uppercase + string.digits, k=length))
+def _structure_file_stem(structure: Atoms, potential_name: str, length: int = 7) -> str:
+    """Name for a structure file: the same structure and potential give the same name."""
+    import hashlib
+
+    digest = hashlib.sha256(potential_name.encode())
+    for array in (
+        structure.numbers,
+        structure.positions,
+        structure.cell.array,
+        structure.pbc,
+    ):
+        digest.update(np.ascontiguousarray(array).tobytes())
+    return digest.hexdigest()[:length].upper()
 
 
 @contextlib.contextmanager
@@ -403,7 +412,9 @@ def _prepare_potential_and_structure(potential, structure, working_directory="."
 
     abs_wd = os.path.abspath(working_directory)
     os.makedirs(abs_wd, exist_ok=True)
-    file_name = os.path.join(abs_wd, _generate_random_string(7) + ".dat")
+    file_name = os.path.join(
+        abs_wd, _structure_file_stem(structure, potential_name) + ".dat"
+    )
     lmp_structure.write_file(file_name=file_name)
     return pair_style, pair_coeff, elements, masses, file_name
 
