@@ -1,4 +1,7 @@
-"""Deprecated: the executor nodes are in :mod:`aiflow.core.stdlib`."""
+"""Deprecated: the executor nodes are in :mod:`aiflow.core.stdlib`.
+
+A package, so that aiflow's node tree does not list it as an empty module.
+"""
 
 from aiflow_nodes._deprecated import stdlib_reexports
 
