@@ -33,6 +33,7 @@ from importlib.metadata import entry_points
 from pathlib import Path
 
 import pytest
+from aiflow.core import Workflow
 
 LIBRARY_ROOT = Path(
     importlib.util.find_spec("aiflow_nodes").submodule_search_locations[0]
@@ -208,6 +209,25 @@ def test_no_node_references_an_undefined_global(module):
         f"module, in builtins, or as an import: {missing}. Each one is a "
         f"NameError the moment the node runs."
     )
+
+
+GROUPS = [
+    (module, item.name)
+    for module, item in _node_sources()
+    if any(_decorator_name(d) == "group_node" for d in item.decorator_list)
+]
+
+
+@pytest.mark.parametrize("module,name", GROUPS)
+def test_every_group_can_be_saved(module, name, tmp_path):
+    """Building a group runs its body, but no node in it."""
+    try:
+        group = getattr(importlib.import_module(module), name)()
+    except ModuleNotFoundError as exc:
+        _skip_unless_first_party(exc, module)
+    wf = Workflow("library_group")
+    wf.group = group
+    wf.graph.save(tmp_path / "group.json")
 
 
 #: Node names that still live in two places, each with a reason and an owner.
