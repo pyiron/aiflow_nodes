@@ -35,8 +35,8 @@ found again.
   `WhileLoop`, `GetAttribute`, `Print` and `Or` from `aiflow.core.stdlib`.
   aiflow's `GetAttribute` raises `AttributeError` for a missing attribute
   instead of returning `None`.
-- The old names whose ports did not change still work and give a
-  `FutureWarning`: everything in `aiflow_nodes.executors` except `fcc_metals`,
+- The old names whose ports did not change still work, without a
+  warning: everything in `aiflow_nodes.executors` except `fcc_metals`,
   everything in `aiflow_nodes.utilities` except `Index` and `List5`, and
   `branch`, `GetAttribute`, `Print` and `Or` in `aiflow_nodes.controls`.  They
   are aiflow's nodes and behave like them: `ThreadPoolExecutorNode` and
