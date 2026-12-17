@@ -27,7 +27,7 @@ class PhonopyParameters:
     is_diagonal: bool = True
     is_trigonal: bool = False
     number_of_snapshots: int | None = None
-    random_seed: int | None = None
+    random_seed: int | None = 42
     temperature: float | None = None
     cutoff_frequency: float | None = None
     max_distance: float | None = None

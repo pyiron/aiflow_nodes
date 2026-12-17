@@ -60,6 +60,8 @@ class InputPlotOptions:
     legend_label: str | None = ""
     log_x: bool = False
     log_y: bool = False
+    x_label: str | None = ""
+    y_label: str | None = ""
 
 
 @as_function_node("fig")
@@ -165,6 +167,11 @@ def MergePlots(figures: PortList = PortList(["fig1", "fig2"])):
         if fig_in is None:
             continue
         _copy_axes(fig_in.axes[0], color, cycle(LINESTYLES))
+        # take the axis labels of the first figure that has them
+        if not ax.get_xlabel():
+            ax.set_xlabel(fig_in.axes[0].get_xlabel())
+        if not ax.get_ylabel():
+            ax.set_ylabel(fig_in.axes[0].get_ylabel())
 
     handles, labels = ax.get_legend_handles_labels()
     if handles:
@@ -414,9 +421,13 @@ def Plot(
     if options.log_y:
         ax.set_yscale("log")
 
-    # Set title if provided
+    # Set title and axis labels if provided
     if options.title:
         ax.set_title(options.title)
+    if options.x_label:
+        ax.set_xlabel(options.x_label)
+    if options.y_label:
+        ax.set_ylabel(options.y_label)
 
     # Add legend if label provided
     if options.legend_label:

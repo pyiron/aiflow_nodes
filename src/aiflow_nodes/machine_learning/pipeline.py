@@ -77,9 +77,14 @@ def MLDataSplitter(
 
 
 @as_function_node
-def TrainRegressor(X_train: pd.DataFrame, y_train: pd.DataFrame, r_type: str = None):
+def TrainRegressor(
+    X_train: pd.DataFrame,
+    y_train: pd.DataFrame,
+    r_type: str = None,
+    random_state: int = 42,
+):
     """
-    trains a regressor
+    trains a regressor; ``random_state`` seeds the random forest ("tree")
     """
     from sklearn.ensemble import RandomForestRegressor
     from sklearn.linear_model import LinearRegression
@@ -87,7 +92,7 @@ def TrainRegressor(X_train: pd.DataFrame, y_train: pd.DataFrame, r_type: str = N
     if r_type == "linear":
         reg = LinearRegression().fit(X_train, y_train)
     elif r_type == "tree":
-        reg = RandomForestRegressor().fit(X_train, y_train)
+        reg = RandomForestRegressor(random_state=random_state).fit(X_train, y_train)
     else:
         raise ValueError(f"Unknown r_type: {r_type!r}. Expected 'linear' or 'tree'.")
     return reg

@@ -266,6 +266,7 @@ class TestBuildIncar(unittest.TestCase):
             pressure=2.0,
             pressure_damping_timescale=500.0,
             lattice_mass=250.0,
+            seed=None,
         )
         incar = _build_incar(
             VaspInput(scf=make_scf(), md=md), structure=bulk("Fe", cubic=True)
@@ -277,6 +278,13 @@ class TestBuildIncar(unittest.TestCase):
         self.assertEqual(incar["PMASS"], 250.0)
         self.assertEqual(incar["LANGEVIN_GAMMA_L"], 2.0)  # 1000 / 500 fs
         self.assertNotIn("RANDOM_SEED", incar)  # seed=None → VASP picks one
+
+    def test_md_seed_is_fixed_by_default(self):
+        md = InputMDVASP._original_dataclass(temperature=300.0)
+        incar = _build_incar(
+            VaspInput(scf=make_scf(), md=md), structure=bulk("Fe", cubic=True)
+        )
+        self.assertEqual(incar["RANDOM_SEED"], [42, 0, 0])
 
     def test_md_langevin_gamma_one_per_species(self):
         md = InputMDVASP._original_dataclass(temperature_damping_timescale=100.0)

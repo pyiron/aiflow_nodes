@@ -258,7 +258,7 @@ class InputMDVASP:
     lattice_mass: float = (
         1000.0  # in amu, fictitious mass of the cell degrees of freedom
     )
-    seed: int | None = None  # None → let VASP pick its own random seed
+    seed: int | None = 42  # None → VASP picks its own random seed (not reproducible)
 
 
 @as_inp_dataclass_node
