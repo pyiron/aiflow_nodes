@@ -454,6 +454,80 @@ def test_executor_for_body_refuses_a_non_modal_executor(monkeypatch):
             )
 
 
+# ---- submit="whole_loop": one job for all iterations -----------------------
+@as_function_node("proceed")
+def BelowElsewhere(x: int = 0, limit: int = 3):
+    import os
+
+    proceed = x < limit
+    # with submit="whole_loop" the condition runs in the job, not here
+    assert os.getpid() != int(os.environ["WHILELOOP_TEST_PID"])
+    return proceed
+
+
+def test_whole_loop_runs_body_and_condition_in_one_other_process(monkeypatch):
+    import os
+
+    from executorlib import SingleNodeExecutor
+
+    monkeypatch.setenv("WHILELOOP_TEST_PID", str(os.getpid()))
+    monkeypatch.delenv("SLURM_JOB_ID", raising=False)
+    with SingleNodeExecutor(max_workers=1) as ex:
+        outputs, history, n, reason = _run(
+            body=AddOneWhere(x=0),
+            condition=BelowElsewhere(limit=3),
+            carry="x -> x",
+            executor_for_body=ex,
+            submit="whole_loop",
+        )
+    assert (outputs["x"], n, reason) == (3, 3, "condition")
+    pids = set(history["pid"])
+    assert len(pids) == 1 and os.getpid() not in pids  # all iterations in the same job
+
+
+def test_whole_loop_with_a_schedule(monkeypatch):
+    from executorlib import SingleNodeExecutor
+
+    monkeypatch.delenv("SLURM_JOB_ID", raising=False)
+    with SingleNodeExecutor(max_workers=1) as ex:
+        outputs, history, n, reason = _run(
+            body=Increment(x=0.0),
+            carry="x -> x, K_used -> K_prev",
+            feed="1.0, 1.5, 2.5",
+            feed_input="K",
+            executor_for_body=ex,
+            submit="whole_loop",
+        )
+    assert (n, reason) == (3, "schedule_end") and outputs["x"] == pytest.approx(2.5)
+    assert list(history["K"]) == [1.0, 1.5, 2.5]
+
+
+def test_submit_flag_checked_and_refused_inside_a_slurm_job(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    with pytest.raises(ValueError, match="submit must be"):
+        _run(body=AddOne(x=0), condition=Below(limit=3), carry="x -> x", submit="each")
+    monkeypatch.setenv("SLURM_JOB_ID", "12345")
+    with (
+        ThreadPoolExecutor(max_workers=1) as ex,
+        pytest.raises(ValueError, match="inside a SLURM job"),
+    ):
+        _run(
+            body=AddOne(x=0),
+            condition=Below(limit=3),
+            carry="x -> x",
+            executor_for_body=ex,
+            submit="whole_loop",
+        )
+
+
+def test_submit_without_executor_runs_here():
+    outputs, _, n, reason = _run(
+        body=AddOne(x=0), condition=Below(limit=3), carry="x -> x", submit="whole_loop"
+    )
+    assert (outputs["x"], n, reason) == (3, 3, "condition")
+
+
 # ---- group body, wired static inputs ---------------------------------------
 def test_group_node_as_body():
     outputs, _, n, reason = _run(
