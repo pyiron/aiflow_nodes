@@ -93,3 +93,75 @@ def test_a_missing_diagonal_line_raises_rather_than_guessing():
             ["pair_coeff 1 2 /pot/a.eam", "pair_coeff 2 1 /pot/b.eam"],
             {"Cu"},
         )
+
+
+def test_an_input_potential_with_local_files_is_translated_into_one_pair_line(tmp_path):
+    """A potential file the user keeps outside the catalogue reaches calphy as it is."""
+    from ase.build import molecule
+
+    from aiflow_nodes.atomistic.property.calphy import (
+        _prepare_potential_and_structure,
+    )
+    from aiflow_nodes.PotentialNodes import InputPotential
+
+    yace = tmp_path / "water.yace"
+    yace.write_text("placeholder")
+    potential = InputPotential._original_dataclass(
+        name="water-ace",
+        filename=str(yace),
+        species="H, O",
+        config=f"pair_style pace; pair_coeff * * {yace} H O",
+    )
+    structure = molecule("H2O")
+    structure.cell = [10, 10, 10]
+    structure.pbc = True
+
+    pair_style, pair_coeff, elements, masses, file_name = (
+        _prepare_potential_and_structure(potential, structure, str(tmp_path))
+    )
+
+    assert pair_style == ["pace"]
+    assert pair_coeff == [f"* * {yace} H O"]
+    assert elements == ["H", "O"]
+    assert masses == pytest.approx([1.008, 15.999])
+    assert file_name.startswith(str(tmp_path))
+
+
+def test_the_spring_constants_reach_calphy_and_default_to_its_own_estimate(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)  # calphy's input check writes a data file to the cwd
+    from ase.build import molecule
+
+    from aiflow_nodes.atomistic.property.calphy import InputClass, _prepare_input
+    from aiflow_nodes.PotentialNodes import InputPotential
+
+    yace = tmp_path / "water.yace"
+    yace.write_text("placeholder")
+    potential = InputPotential._original_dataclass(
+        name="water-ace",
+        filename=str(yace),
+        species="H, O",
+        config=f"pair_style pace; pair_coeff * * {yace} H O",
+    )
+    structure = molecule("H2O")
+    structure.cell = [10, 10, 10]
+    structure.pbc = True
+    settings = InputClass._original_dataclass
+
+    chosen = _prepare_input(
+        settings(spring_constants=[2.0, 3.0]),
+        potential,
+        structure,
+        "ts",
+        "solid",
+        str(tmp_path),
+    )
+    default = _prepare_input(
+        settings(), potential, structure, "ts", "solid", str(tmp_path)
+    )
+
+    assert chosen.spring_constants == [2.0, 3.0]
+    assert default.spring_constants is None or all(
+        k is None for k in default.spring_constants
+    )

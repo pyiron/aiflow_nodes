@@ -152,8 +152,13 @@ class InputClass:
         https://calphy.org/en/latest/inputfile.html#temperature-high
         Melting temperature used by the melting cycle.  ``0`` lets calphy pick
         twice the upper end of the temperature range.
-    spring_constants: Optional[float]
+    spring_constants: list[float] | None
         https://calphy.org/en/latest/inputfile.html#spring-constants
+        Einstein-crystal spring constants in eV/A^2, one per element in the
+        order of the potential's species; ``None`` lets calphy estimate them
+        from the mean-squared displacements.  A molecular crystal needs stiffer
+        springs than that estimate, which lets atoms of the non-interacting
+        reference wander into places the potential was never fitted to.
 
     Notes
     -----
@@ -179,6 +184,7 @@ class InputClass:
     equilibration_control: str = "nose-hoover"
     melting_cycle: bool = True
     temperature_high: float = 0.0
+    spring_constants: list[float] | None = None
     cores: int | None = 1
 
 
@@ -375,9 +381,16 @@ def _prepare_potential_and_structure(potential, structure, working_directory="."
     )
 
     from aiflow_nodes.atomistic.engine.lammps import get_usable_potential_by_name
+    from aiflow_nodes.PotentialNodes import resolve_potential
 
+    # A catalogue name, or an InputPotential that names local potential files.
     potential_name = potential
-    potential = get_usable_potential_by_name(potential_name=potential)
+    resolved = resolve_potential(potential)
+    if isinstance(resolved, str):
+        potential = get_usable_potential_by_name(potential_name=resolved)
+    else:
+        potential = resolved.iloc[0]
+        potential_name = str(potential["Name"])
 
     config = [str(line).strip() for line in potential["Config"]]
     style_lines = [line for line in config if line.startswith("pair_style")]
