@@ -10,7 +10,8 @@ The stages are group nodes (see ``aiflow_nodes.atomistic.assyst2.water``):
 
 - ``Assyst``: sample, relax and perturb the crystals
 - ``Labelled``: energies, forces and stresses, optionally filtered
-- ``EnergyHistogram``, ``PairCorrelations``, ``StructureViewer``: inspect the result
+- ``EnergyHistogram``, ``PairCorrelations``, ``PairCorrelationMap``,
+  ``StructureViewer``: inspect the result
 
 The sizes below are small so that the workflow runs in minutes; for a real
 training set use e.g. max_ion=8 and samples=5. max_structures stops the
@@ -24,6 +25,7 @@ from aiflow_nodes.atomistic.assyst2.water import (
     AssystWaterCrystals,
     EnergyHistogram,
     LabelStructures,
+    PairCorrelationMap,
     PairCorrelationPlots,
     ViewStructure,
 )
@@ -50,5 +52,7 @@ wf.SaveLabelledStructures = SaveLabelledStructures(
 wf.EnergyHistogram = EnergyHistogram(df=wf.Labelled, engine=wf.Engine)
 
 wf.PairCorrelations = PairCorrelationPlots(df=wf.Labelled)
+
+wf.PairCorrelationMap = PairCorrelationMap(df=wf.Labelled)
 
 wf.StructureViewer = ViewStructure(structures=wf.Assyst)

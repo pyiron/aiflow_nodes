@@ -247,6 +247,42 @@ def PairCorrelationPlots(
     return inner.Merged
 
 
+@group_node("fig")
+def PairCorrelationMap(
+    df,
+    r_max: float = 6.0,
+    bins: int = 60,
+    slab: float = 1.0,
+):
+    """2D pair correlation of a labelled set, in the frame of each water molecule.
+
+    `df` needs a ``structure`` column. The oxygen of the central molecule is in
+    the origin and its mean O-H vector points along y; hydrogens of the
+    neighbours are plotted positive, oxygens negative. Only atoms within `slab`
+    Å of the molecular plane are shown.
+    """
+    from aiflow.core import Workflow
+
+    from aiflow_nodes.atomistic.structure.rdf import (
+        PairCorrelation2D,
+        PlotPairCorrelation2D,
+    )
+    from aiflow_nodes.dataframe import GetColumnFromDataFrame
+
+    inner = Workflow("PairCorrelationMap")
+    inner.Structures = GetColumnFromDataFrame(df=df, column_name="structure")
+    inner.Map = PairCorrelation2D(
+        structures=inner.Structures, r_max=r_max, bins=bins, slab=slab
+    )
+    inner.Plot = PlotPairCorrelation2D(
+        x=inner.Map.outputs.x,
+        y=inner.Map.outputs.y,
+        g_hydrogen=inner.Map.outputs.g_hydrogen,
+        g_oxygen=inner.Map.outputs.g_oxygen,
+    )
+    return inner.Plot
+
+
 @group_node("plot")
 def ViewStructure(structures, index: int = 0, particle_size: float = 2.0):
     """3D view of one structure of a list; change `index` to inspect others."""

@@ -28,6 +28,7 @@ def test_group_nodes_expose_the_documented_ports():
         water.LabelStructures: {"labelled"},
         water.EnergyHistogram: {"fig"},
         water.PairCorrelationPlots: {"fig"},
+        water.PairCorrelationMap: {"fig"},
         water.ViewStructure: {"plot"},
     }
     for group, names in ports.items():
@@ -79,6 +80,15 @@ def test_pair_correlation_plot_has_three_labelled_curves():
     assert [t.get_text() for t in ax.get_legend().get_texts()] == ["O-O", "O-H", "H-H"]
     assert ax.get_xlabel() == "r (Å)"
     assert len(ax.lines) == 3
+
+
+def test_pair_correlation_map_is_a_labelled_hydrogen_minus_oxygen_image():
+    df = pd.DataFrame({"structure": _structures(3)})
+    fig = water.PairCorrelationMap(df=df, r_max=4.0, bins=20).run()
+    ax = fig.axes[0]
+    assert ax.images[0].get_array().shape == (20, 20)
+    assert "x" in ax.get_xlabel()
+    assert "y" in ax.get_ylabel()
 
 
 def test_labelling_and_filtering_a_set_with_an_engine():
