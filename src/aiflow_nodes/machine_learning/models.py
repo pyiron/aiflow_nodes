@@ -242,11 +242,24 @@ def LogisticClassificationModel(
     Returns:
         Dictionary containing the fitted model and metadata
     """
+    import inspect
+
     from sklearn.linear_model import LogisticRegression
 
+    if "penalty" in inspect.signature(LogisticRegression).parameters:
+        regularization = {"penalty": penalty, "C": C}
+    else:
+        # scikit-learn >= 1.10 replaced penalty and C by l1_ratio and alpha = 1 / C.
+        l1_ratios = {"l1": 1.0, "l2": 0.0}
+        if penalty in (None, "none"):
+            regularization = {"alpha": 0.0}
+        elif penalty in l1_ratios:
+            regularization = {"alpha": 1 / C, "l1_ratio": l1_ratios[penalty]}
+        else:
+            raise ValueError(f"penalty must be 'l1', 'l2' or 'none', got {penalty!r}")
+
     model = LogisticRegression(
-        penalty=penalty,
-        C=C,
+        **regularization,
         fit_intercept=fit_intercept,
         max_iter=max_iter,
         solver=solver,
