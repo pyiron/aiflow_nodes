@@ -170,22 +170,26 @@ def WhileLoop(
     max_iterations: int = 100,
     on_max: Literal["raise", "stop"] = "raise",
     executor_for_body=None,
+    submit: Literal["each_iteration", "whole_loop"] = "each_iteration",
 ):
     """Run `body` repeatedly until `condition` says stop, the `feed` schedule
     ends, or `max_iterations` is reached.
 
-    Where things run:
-    - `executor_for_body` (e.g. a SlurmExecutor's output): every body run is
-      submitted with it (one job per iteration), waiting for each result. The
-      condition, carry and feed stay in this process (the GUI kernel). The
-      executor must be modal (not `non_modal=True`). Results are cached by
-      executorlib under the body's inputs, so re-running the loop replays the
-      iterations already done (including a failed one: use a fresh cache
-      directory after a fix).
-    - the reserved `executor` port of this node (wire an executor into
-      WhileLoop itself): the whole loop runs as one job. Don't combine it with
-      `executor_for_body` (that would submit jobs from inside a job; raises
-      when it detects a SLURM job).
+    Where things run (`executor_for_body`, e.g. a SlurmExecutor's output,
+    with the flag `submit`):
+    - submit="each_iteration" (default): every body run is submitted with it
+      (one job per iteration), waiting for each result. The condition, carry
+      and feed stay in this process (the GUI kernel).
+    - submit="whole_loop": the whole loop (body, condition, carry, feed, all
+      iterations) is submitted with it as ONE job and this process waits for
+      it; inside the job every iteration runs locally.
+    The executor must be modal (not `non_modal=True`); both refuse to submit
+    from inside a SLURM job. Results are cached by executorlib under the
+    inputs, so re-running replays what is already done (including a failed
+    run: use a fresh cache directory after a fix). Without `executor_for_body`
+    `submit` has no effect. The reserved `executor` port of this node does
+    the same as "whole_loop" (kept for older workflows); don't combine it
+    with `executor_for_body`.
 
     Each iteration:
     1. with a feed, `feed[i]` is written into the body input `feed_input`;
@@ -242,6 +246,11 @@ def WhileLoop(
             f"condition_scope must be 'last' or 'history', got {condition_scope!r}"
         )
 
+    if submit not in ("each_iteration", "whole_loop"):
+        raise ValueError(
+            f"submit must be 'each_iteration' or 'whole_loop', got {submit!r}"
+        )
+
     if executor_for_body is not None:
         import os
 
@@ -254,8 +263,39 @@ def WhileLoop(
             )
         if is_non_modal(executor_for_body):
             raise ValueError(
-                "executor_for_body must wait for each iteration: use a modal executor "
+                "executor_for_body must wait for its result: use a modal executor "
                 "(SlurmExecutor(non_modal=False))"
+            )
+        if submit == "whole_loop":
+            # one job for the whole loop: a copy of this node with the same
+            # inputs, run locally inside the job (no executor_for_body), and
+            # submitted through aiflow's own path (its reserved executor port)
+            loop = WhileLoop()
+            settings = {
+                "body": body,
+                "condition": condition,
+                "carry": carry,
+                "feed": feed,
+                "feed_input": feed_input,
+                "record": record,
+                "condition_map": condition_map,
+                "condition_sees": condition_sees,
+                "condition_scope": condition_scope,
+                "max_iterations": max_iterations,
+                "on_max": on_max,
+                "executor_for_body": None,
+                "submit": "each_iteration",
+            }
+            for name, value in settings.items():
+                loop.inputs[name].value = value
+            set_reserved_port(loop, "executor", executor_for_body)
+            print(
+                "WhileLoop: the whole loop is submitted as one job (submit='whole_loop')"
+            )
+            loop.run()
+            return tuple(
+                loop.outputs[k].value
+                for k in ("outputs", "history", "n_iterations", "stop_reason")
             )
         set_reserved_port(
             body, "executor", executor_for_body
