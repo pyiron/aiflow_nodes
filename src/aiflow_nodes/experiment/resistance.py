@@ -32,7 +32,10 @@ def MeasureResistance(index: int = 0, sample: str = "demo", n_radius: int = 5):
 
 @as_function_node
 def OptimizeMeasurements(
-    experiment: Node, method: str = "random", max_iterations: int = 100
+    experiment: Node,
+    method: str = "random",
+    max_iterations: int = 100,
+    seed: int = 42,
 ):
     import numpy as np
 
@@ -40,9 +43,10 @@ def OptimizeMeasurements(
         raise ValueError(f"max_iterations must be at least 1, got {max_iterations}")
 
     data = experiment.run()
+    rng = np.random.default_rng(seed)
     mae = []
     for i in range(max_iterations):
-        fit = data.measurements - np.random.rand(len(data.measurements)) * (
+        fit = data.measurements - rng.random(len(data.measurements)) * (
             0.01 + np.exp(-i / 10)
         )
         mae.append(np.var(data.measurements - fit))

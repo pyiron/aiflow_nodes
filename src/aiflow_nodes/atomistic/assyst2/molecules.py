@@ -58,7 +58,7 @@ def _unwrapped_molecule(atoms: Atoms, molecule: tuple[int, int, int]):
 
 @as_function_node
 def RattleMolecules(
-    structures: list[Atoms], sigma: float, angle: float, samples: int
+    structures: list[Atoms], sigma: float, angle: float, samples: int, seed: int = 42
 ) -> list[Atoms]:
     """Rigidly displace and rotate every water molecule, `samples` times per structure.
 
@@ -67,12 +67,15 @@ def RattleMolecules(
         sigma (float): standard deviation of the translation of each molecule in Å
         angle (float): standard deviation of each rotation-vector component in rad
         samples (int): number of perturbed copies per input structure
+        seed (int): seed of the random number generator; the same inputs and
+            seed always give the same structures
     Returns:
         list of Atoms: perturbed structures with unchanged molecular geometry
     """
     import numpy as np
     from scipy.spatial.transform import Rotation
 
+    rng = np.random.default_rng(seed)
     perturbed = []
     for structure in structures:
         structure = _resolve_atoms(structure)
@@ -81,11 +84,9 @@ def RattleMolecules(
             new = structure.copy()
             for molecule in molecules:
                 positions, com = _unwrapped_molecule(structure, molecule)
-                rotation = Rotation.from_rotvec(np.random.normal(0, angle, 3))
+                rotation = Rotation.from_rotvec(rng.normal(0, angle, 3))
                 new.positions[list(molecule)] = (
-                    com
-                    + np.random.normal(0, sigma, 3)
-                    + rotation.apply(positions - com)
+                    com + rng.normal(0, sigma, 3) + rotation.apply(positions - com)
                 )
             new.wrap()
             perturbed.append(_ase_to_data(new))
@@ -99,6 +100,7 @@ def StretchMolecules(
     shear: float,
     samples: int,
     hydro_shear_ratio: float = 0.7,
+    seed: int = 42,
 ) -> list[Atoms]:
     """Randomly strain the cell, moving only the molecular centres of mass.
 
@@ -111,23 +113,26 @@ def StretchMolecules(
         shear (float): amplitude of the off-diagonal strain in shear-like draws
         samples (int): number of strained copies per input structure
         hydro_shear_ratio (float): probability of a predominantly hydrostatic draw
+        seed (int): seed of the random number generator; the same inputs and
+            seed always give the same structures
     Returns:
         list of Atoms: strained structures with unchanged molecular geometry
     """
     import numpy as np
 
+    rng = np.random.default_rng(seed)
     strained = []
     for structure in structures:
         structure = _resolve_atoms(structure)
         molecules = _water_molecules(structure)
         for _ in range(samples):
-            if np.random.rand() < hydro_shear_ratio:
+            if rng.random() < hydro_shear_ratio:
                 h, s = hydro, 0.05
             else:
                 h, s = 0.05, shear
-            strain = s * (2 * np.random.rand(3, 3) - 1)
+            strain = s * (2 * rng.random((3, 3)) - 1)
             strain = 0.5 * (strain + strain.T)
-            np.fill_diagonal(strain, 1 + h * (2 * np.random.rand(3) - 1))
+            np.fill_diagonal(strain, 1 + h * (2 * rng.random(3) - 1))
 
             new = structure.copy()
             new_cell = structure.cell.array @ strain

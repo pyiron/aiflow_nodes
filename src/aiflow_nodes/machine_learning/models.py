@@ -242,11 +242,24 @@ def LogisticClassificationModel(
     Returns:
         Dictionary containing the fitted model and metadata
     """
+    import inspect
+
     from sklearn.linear_model import LogisticRegression
 
+    if "penalty" in inspect.signature(LogisticRegression).parameters:
+        regularization = {"penalty": penalty, "C": C}
+    else:
+        # scikit-learn >= 1.10 replaced penalty and C by l1_ratio and alpha = 1 / C.
+        l1_ratios = {"l1": 1.0, "l2": 0.0}
+        if penalty in (None, "none"):
+            regularization = {"alpha": 0.0}
+        elif penalty in l1_ratios:
+            regularization = {"alpha": 1 / C, "l1_ratio": l1_ratios[penalty]}
+        else:
+            raise ValueError(f"penalty must be 'l1', 'l2' or 'none', got {penalty!r}")
+
     model = LogisticRegression(
-        penalty=penalty,
-        C=C,
+        **regularization,
         fit_intercept=fit_intercept,
         max_iter=max_iter,
         solver=solver,
@@ -278,7 +291,7 @@ def DecisionTreeRegressionModel(
     max_depth: int | None = None,
     min_samples_split: int = 2,
     min_samples_leaf: int = 1,
-    random_state: int | None = None,
+    random_state: int | None = 42,
 ) -> dict[str, Any]:
     """
     Trains a Decision Tree Regressor.
@@ -294,7 +307,7 @@ def DecisionTreeRegressionModel(
         max_depth: Maximum tree depth (default: None)
         min_samples_split: Minimum samples to split a node (default: 2)
         min_samples_leaf: Minimum samples for leaf node (default: 1)
-        random_state: Random seed (default: None)
+        random_state: Random seed; None draws a new one on every run (default: 42)
 
     Returns:
         Dictionary containing the fitted model and metadata
@@ -329,7 +342,7 @@ def DecisionTreeClassificationModel(
     max_depth: int | None = None,
     min_samples_split: int = 2,
     min_samples_leaf: int = 1,
-    random_state: int | None = None,
+    random_state: int | None = 42,
     class_weight: str | None = None,
 ) -> dict[str, Any]:
     """
@@ -346,7 +359,7 @@ def DecisionTreeClassificationModel(
         max_depth: Maximum tree depth (default: None)
         min_samples_split: Minimum samples to split a node (default: 2)
         min_samples_leaf: Minimum samples for leaf node (default: 1)
-        random_state: Random seed (default: None)
+        random_state: Random seed; None draws a new one on every run (default: 42)
         class_weight: Weight classes - 'balanced' or None (default: None)
 
     Returns:
@@ -389,7 +402,7 @@ def RandomForestRegressionModel(
     max_depth: int | None = None,
     min_samples_split: int = 2,
     min_samples_leaf: int = 1,
-    random_state: int | None = None,
+    random_state: int | None = 42,
     n_jobs: int | None = None,
 ) -> dict[str, Any]:
     """
@@ -406,7 +419,7 @@ def RandomForestRegressionModel(
         max_depth: Maximum tree depth (default: None)
         min_samples_split: Minimum samples to split a node (default: 2)
         min_samples_leaf: Minimum samples for leaf node (default: 1)
-        random_state: Random seed (default: None)
+        random_state: Random seed; None draws a new one on every run (default: 42)
         n_jobs: Number of parallel jobs (default: None)
 
     Returns:
@@ -442,7 +455,7 @@ def RandomForestClassificationModel(
     max_depth: int | None = None,
     min_samples_split: int = 2,
     min_samples_leaf: int = 1,
-    random_state: int | None = None,
+    random_state: int | None = 42,
     n_jobs: int | None = None,
     class_weight: str | None = None,
 ) -> dict[str, Any]:
@@ -460,7 +473,7 @@ def RandomForestClassificationModel(
         max_depth: Maximum tree depth (default: None)
         min_samples_split: Minimum samples to split a node (default: 2)
         min_samples_leaf: Minimum samples for leaf node (default: 1)
-        random_state: Random seed (default: None)
+        random_state: Random seed; None draws a new one on every run (default: 42)
         n_jobs: Number of parallel jobs (default: None)
         class_weight: Weight classes - 'balanced' or None (default: None)
 
@@ -505,7 +518,7 @@ def GradientBoostingRegressionModel(
     min_samples_split: int = 2,
     min_samples_leaf: int = 1,
     subsample: float = 1.0,
-    random_state: int | None = None,
+    random_state: int | None = 42,
 ) -> dict[str, Any]:
     """
     Trains a Gradient Boosting Regressor.
@@ -522,7 +535,7 @@ def GradientBoostingRegressionModel(
         min_samples_split: Minimum samples to split a node (default: 2)
         min_samples_leaf: Minimum samples for leaf node (default: 1)
         subsample: Fraction of samples for training each tree (default: 1.0)
-        random_state: Random seed (default: None)
+        random_state: Random seed; None draws a new one on every run (default: 42)
 
     Returns:
         Dictionary containing the fitted model and metadata
@@ -559,7 +572,7 @@ def GradientBoostingClassificationModel(
     min_samples_split: int = 2,
     min_samples_leaf: int = 1,
     subsample: float = 1.0,
-    random_state: int | None = None,
+    random_state: int | None = 42,
 ) -> dict[str, Any]:
     """
     Trains a Gradient Boosting Classifier.
@@ -576,7 +589,7 @@ def GradientBoostingClassificationModel(
         min_samples_split: Minimum samples to split a node (default: 2)
         min_samples_leaf: Minimum samples for leaf node (default: 1)
         subsample: Fraction of samples for training each tree (default: 1.0)
-        random_state: Random seed (default: None)
+        random_state: Random seed; None draws a new one on every run (default: 42)
 
     Returns:
         Dictionary containing the fitted model and metadata
@@ -616,7 +629,7 @@ def AdaBoostRegressionModel(
     n_estimators: int = 50,
     learning_rate: float = 1.0,
     loss: str = "linear",
-    random_state: int | None = None,
+    random_state: int | None = 42,
 ) -> dict[str, Any]:
     """
     Trains an AdaBoost Regressor.
@@ -630,7 +643,7 @@ def AdaBoostRegressionModel(
         n_estimators: Number of boosting stages (default: 50)
         learning_rate: Weight shrinkage parameter (default: 1.0)
         loss: Loss function - 'linear', 'square', 'exponential' (default: 'linear')
-        random_state: Random seed (default: None)
+        random_state: Random seed; None draws a new one on every run (default: 42)
 
     Returns:
         Dictionary containing the fitted model and metadata
@@ -659,7 +672,7 @@ def AdaBoostClassificationModel(
     y_train: pd.Series,
     n_estimators: int = 50,
     learning_rate: float = 1.0,
-    random_state: int | None = None,
+    random_state: int | None = 42,
 ) -> dict[str, Any]:
     """
     Trains an AdaBoost Classifier.
@@ -672,7 +685,7 @@ def AdaBoostClassificationModel(
         y_train: Training target values
         n_estimators: Number of boosting stages (default: 50)
         learning_rate: Weight shrinkage parameter (default: 1.0)
-        random_state: Random seed (default: None)
+        random_state: Random seed; None draws a new one on every run (default: 42)
 
     Returns:
         Dictionary containing the fitted model and metadata
@@ -819,7 +832,7 @@ def SupportVectorClassificationModel(
     gamma: str = "scale",
     degree: int = 3,
     probability: bool = False,
-    random_state: int | None = None,
+    random_state: int | None = 42,
 ) -> dict[str, Any]:
     """
     Trains a Support Vector Classifier (SVC).
@@ -835,7 +848,7 @@ def SupportVectorClassificationModel(
         gamma: Kernel coefficient - 'scale', 'auto' (default: 'scale')
         degree: Polynomial degree (default: 3)
         probability: Enable probability estimates (default: False)
-        random_state: Random seed (default: None)
+        random_state: Random seed; None draws a new one on every run (default: 42)
 
     Returns:
         Dictionary containing the fitted model and metadata

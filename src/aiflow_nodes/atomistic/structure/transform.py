@@ -808,23 +808,23 @@ def Stack(
 # ---------------------------------------------------------------------------
 
 
-def rattle(structure: Atoms, sigma: float) -> Atoms:
-    """Randomly displace positions with gaussian noise.
+def rattle(structure: Atoms, sigma: float, rng) -> Atoms:
+    """Randomly displace positions with gaussian noise drawn from *rng*.
 
     Operates INPLACE."""
-    structure.rattle(stdev=sigma)
+    structure.rattle(stdev=sigma, rng=rng)
     return structure
 
 
-def stretch(structure: Atoms, hydro: float, shear: float) -> Atoms:
-    """Randomly stretch cell with uniform noise.
+def stretch(structure: Atoms, hydro: float, shear: float, rng) -> Atoms:
+    """Randomly stretch cell with uniform noise drawn from *rng*.
 
     Operates INPLACE."""
     import numpy as np
 
-    strain = shear * (2 * np.random.rand(3, 3) - 1)
+    strain = shear * (2 * rng.random((3, 3)) - 1)
     strain = 0.5 * (strain + strain.T)  # symmetrize
-    np.fill_diagonal(strain, 1 + hydro * (2 * np.random.rand(3) - 1))
+    np.fill_diagonal(strain, 1 + hydro * (2 * rng.random(3) - 1))
     structure.set_cell(structure.cell.array @ strain, scale_atoms=True)
     return structure
 
@@ -848,27 +848,69 @@ def Rattle(structure, seed: int = 42, stdev: float = 0.1):
     return structure
 
 
+def _rattle_and_stretch(structures, sigma, samples, rng):
+    """Draw *samples* rattled and stretched copies of every structure."""
+    drawn = []
+    for structure in structures:
+        # no point in rattling single atoms
+        if len(structure) > 1:
+            for _ in range(samples):
+                drawn.append(
+                    stretch(
+                        rattle(structure.copy(), sigma, rng),
+                        hydro=0.05,
+                        shear=0.005,
+                        rng=rng,
+                    )
+                )
+    return drawn
+
+
 @as_function_node
-def RattleAndStrech(structure: Atoms, sigma: float, samples: int) -> list[Atoms]:
-    """Draw *samples* structures, each both rattled and randomly stretched."""
-    structure = _data_to_ase(structure)
-    structures = []
-    # no point in rattling single atoms
-    if len(structure) > 1:
-        for _ in range(samples):
-            structures.append(
-                stretch(rattle(structure.copy(), sigma), hydro=0.05, shear=0.005)
-            )
+def RattleAndStrech(
+    structure: Atoms, sigma: float, samples: int, seed: int = 42
+) -> list[Atoms]:
+    """Draw *samples* structures, each both rattled and randomly stretched.
+
+    The same inputs and *seed* always give the same structures.
+    """
+    import numpy as np
+
+    structures = _rattle_and_stretch(
+        [_data_to_ase(structure)], sigma, samples, np.random.default_rng(seed)
+    )
     return structures
 
 
 @as_function_node
-def RattleLoop(structures: list[Atoms], sigma: float, samples: int) -> list[Atoms]:
-    """Apply :func:`RattleAndStrech` to every structure in *structures*."""
-    rattled_structures = []
-    for structure in structures:
-        rattled_structures += RattleAndStrech(structure, sigma, samples).pull()
+def RattleLoop(
+    structures: list[Atoms], sigma: float, samples: int, seed: int = 42
+) -> list[Atoms]:
+    """Apply :func:`RattleAndStrech` to every structure in *structures*.
+
+    One random number generator, seeded with *seed*, serves all structures.
+    """
+    import numpy as np
+
+    rattled_structures = _rattle_and_stretch(
+        [_data_to_ase(s) for s in structures],
+        sigma,
+        samples,
+        np.random.default_rng(seed),
+    )
     return rattled_structures
+
+
+def _stretch_samples(structure, hydro, shear, samples, hydro_shear_ratio, rng):
+    """Draw *samples* randomly strained copies of *structure*."""
+    drawn = []
+    for _ in range(samples):
+        if rng.random() < hydro_shear_ratio:
+            ihydro, ishear = hydro, 0.05
+        else:
+            ihydro, ishear = 0.05, shear
+        drawn.append(stretch(structure.copy(), ihydro, ishear, rng))
+    return drawn
 
 
 @as_function_node
@@ -878,22 +920,24 @@ def Stretch(
     shear: float,
     samples: int,
     hydro_shear_ratio: float = 0.7,
+    seed: int = 42,
 ) -> list[Atoms]:
     """Draw *samples* randomly strained copies of *structure*.
 
     Each sample is predominantly hydrostatic with probability
-    *hydro_shear_ratio*, and predominantly shear otherwise.
+    *hydro_shear_ratio*, and predominantly shear otherwise.  The same inputs
+    and *seed* always give the same structures.
     """
     import numpy as np
 
-    structure = _data_to_ase(structure)
-    structures = []
-    for _ in range(samples):
-        if np.random.rand() < hydro_shear_ratio:
-            ihydro, ishear = hydro, 0.05
-        else:
-            ihydro, ishear = 0.05, shear
-        structures.append(stretch(structure.copy(), hydro=ihydro, shear=ishear))
+    structures = _stretch_samples(
+        _data_to_ase(structure),
+        hydro,
+        shear,
+        samples,
+        hydro_shear_ratio,
+        np.random.default_rng(seed),
+    )
     return structures
 
 
@@ -904,13 +948,20 @@ def StretchLoop(
     shear: float,
     samples: int,
     hydro_shear_ratio: float = 0.7,
+    seed: int = 42,
 ) -> list[Atoms]:
-    """Apply :func:`Stretch` to every structure in *structures*."""
+    """Apply :func:`Stretch` to every structure in *structures*.
+
+    One random number generator, seeded with *seed*, serves all structures.
+    """
+    import numpy as np
+
+    rng = np.random.default_rng(seed)
     stretched_structures = []
     for structure in structures:
-        stretched_structures += Stretch(
-            structure, hydro, shear, samples, hydro_shear_ratio
-        ).pull()
+        stretched_structures += _stretch_samples(
+            _data_to_ase(structure), hydro, shear, samples, hydro_shear_ratio, rng
+        )
     return stretched_structures
 
 

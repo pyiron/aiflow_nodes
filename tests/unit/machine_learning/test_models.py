@@ -7,6 +7,7 @@ edge cases, and integration with the pyiron workflow system.
 """
 
 import contextlib
+import functools
 import unittest
 
 import numpy as np
@@ -303,13 +304,39 @@ class TestLogisticClassificationModel(unittest.TestCase):
 
         self.assertEqual(len(result["classes"]), 3)
 
-    def test_custom_penalty(self):
+    def test_l1_penalty_gives_sparser_coefficients_than_l2(self):
         X_train, y_train, _, _ = binary_classification_data()
-        result = LogisticClassificationModel._original_func(
-            X_train, y_train, penalty="l1", solver="liblinear"
+        fit = functools.partial(
+            LogisticClassificationModel._original_func,
+            X_train,
+            y_train,
+            C=0.2,
+            solver="saga",
+            max_iter=5000,
         )
 
-        self.assertEqual(result["model"].penalty, "l1")
+        l1 = fit(penalty="l1")["coefficients"]
+        l2 = fit(penalty="l2")["coefficients"]
+
+        self.assertGreater(np.sum(l1 == 0), np.sum(l2 == 0))
+
+    def test_smaller_c_regularizes_more(self):
+        X_train, y_train, _, _ = binary_classification_data()
+        strong, weak = (
+            np.linalg.norm(
+                LogisticClassificationModel._original_func(X_train, y_train, C=C)[
+                    "coefficients"
+                ]
+            )
+            for C in (0.01, 100.0)
+        )
+
+        self.assertLess(strong, weak)
+
+    def test_unknown_penalty_is_rejected(self):
+        X_train, y_train, _, _ = binary_classification_data()
+        with self.assertRaises(ValueError):
+            LogisticClassificationModel._original_func(X_train, y_train, penalty="l3")
 
 
 # =============================================================================

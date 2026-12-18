@@ -101,7 +101,7 @@ def FilterSize(
     return Stoichiometry(tuple(s for s in elements if min <= sum(s.values()) <= max))
 
 
-def _molecular_pyxtal(spacegroups, molecules, num_molecules) -> list[Atoms]:
+def _molecular_pyxtal(spacegroups, molecules, num_molecules, rng) -> list[Atoms]:
     """Random symmetric molecular crystals; incompatible groups are skipped."""
     from pyxtal import pyxtal as PyXtal
 
@@ -109,7 +109,9 @@ def _molecular_pyxtal(spacegroups, molecules, num_molecules) -> list[Atoms]:
     for group in spacegroups:
         crystal = PyXtal(molecular=True)
         try:
-            crystal.from_random(3, group, list(molecules), list(num_molecules))
+            crystal.from_random(
+                3, group, list(molecules), list(num_molecules), random_state=rng
+            )
         except Exception:  # pylint: disable=broad-except  # pyxtal raises several incompatibility errors
             continue
         structures.append(crystal.to_ase())
@@ -123,6 +125,7 @@ def SpaceGroupSampling(
     max_atoms: int = 4,
     max_structures: int = 10,
     molecular: bool = False,
+    seed: int = 42,
     store: bool = False,
 ) -> list[Atoms]:
     """
@@ -135,15 +138,19 @@ def SpaceGroupSampling(
         max_structures (int): generate at most this many structures
         molecular (bool): treat the keys of the compositions as molecules (e.g.
             ``{"H2O": 4}``) and place intact molecules instead of single atoms
+        seed (int): seed of the random number generator; the same inputs and
+            seed always give the same structures
     Returns:
         list of Atoms: generated structures
     """
     import math
     from warnings import catch_warnings
 
+    import numpy as np
     from assyst.crystals import pyxtal
     from tqdm.auto import tqdm
 
+    rng = np.random.default_rng(seed)
     if spacegroups is None:
         spacegroups = list(range(1, 231))
     if max_structures is None:
@@ -158,9 +165,11 @@ def SpaceGroupSampling(
             )
             bar.set_description(stoich_str)
             if molecular:
-                generated = _molecular_pyxtal(spacegroups, symbols, num_ions)
+                generated = _molecular_pyxtal(spacegroups, symbols, num_ions, rng)
             else:
-                generated = [s["atoms"] for s in pyxtal(spacegroups, symbols, num_ions)]
+                generated = [
+                    s["atoms"] for s in pyxtal(spacegroups, symbols, num_ions, rng=rng)
+                ]
             structures += [_ase_to_data(s) for s in generated]
             if len(structures) > max_structures:
                 structures = structures[:max_structures]

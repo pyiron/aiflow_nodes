@@ -63,6 +63,12 @@ by package name without importing it.
   node bodies for undefined names, and resolves every `aiflow_nodes.…` path
   named in `workflows/*.py` and aiflow's workflow guide.
   Moving or renaming a node means updating those references.
+- **Nodes are pure functions of their inputs.**  aiflow stores results by input
+  hash, so a node must not use the global random generator (`np.random.rand`,
+  `random.choice`), an unseeded `default_rng()`, the clock or a uuid.  Take a
+  `seed: int = 42` input and draw from `np.random.default_rng(seed)`; pass the
+  generator on rather than reseeding per call.
+  `tests/unit/test_node_purity.py` scans every node module for these.
 - **A node's hash includes its module path.**  Moving or renaming a node
   invalidates cached results.
 - **Annotations are evaluated at runtime.**  Don't quote annotations in node

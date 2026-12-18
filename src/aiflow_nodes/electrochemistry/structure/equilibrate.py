@@ -17,7 +17,17 @@ def WaterPotential(
     epsilon: float = 0.102,
     sigma: float = 3.188,
     quasi_2d: bool = False,
+    epsilon_oo: float = 0.102,
+    sigma_oo: float = 3.188,
 ):
+    """TIP3P water, with optional metal and neon species, as a LAMMPS potential.
+
+    `epsilon` and `sigma` are the Lennard-Jones parameters between O and the
+    metal or neon; `epsilon_oo` and `sigma_oo` those between two O atoms (in
+    kcal/mol and Å). The defaults of the latter keep the values this node has
+    always used; the original TIP3P of Jorgensen et al. (1983) has
+    epsilon_oo=0.1521 and sigma_oo=3.1507.
+    """
     import pandas
 
     water_potential = pandas.DataFrame(
@@ -53,7 +63,7 @@ def WaterPotential(
                     "### TIP3P Potential Parameters ###\n",
                     "pair_style lj/cut/coul/long 10.0\n",
                     "pair_coeff * * 0.000 0.000 \n",
-                    "pair_coeff 2 2 0.102 3.188 \n",
+                    f"pair_coeff 2 2 {epsilon_oo} {sigma_oo} \n",
                     f"pair_coeff 2 3 {epsilon:.4} {sigma:.4} \n",
                     f"pair_coeff 2 4 {epsilon:.4} {sigma:.4} \n",
                     "bond_style  harmonic\n",

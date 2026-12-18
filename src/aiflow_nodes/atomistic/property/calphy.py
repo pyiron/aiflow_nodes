@@ -1,7 +1,5 @@
 import contextlib
 import os
-import random
-import string
 import warnings
 from dataclasses import asdict, dataclass, replace
 
@@ -154,8 +152,13 @@ class InputClass:
         https://calphy.org/en/latest/inputfile.html#temperature-high
         Melting temperature used by the melting cycle.  ``0`` lets calphy pick
         twice the upper end of the temperature range.
-    spring_constants: Optional[float]
+    spring_constants: list[float] | None
         https://calphy.org/en/latest/inputfile.html#spring-constants
+        Einstein-crystal spring constants in eV/A^2, one per element in the
+        order of the potential's species; ``None`` lets calphy estimate them
+        from the mean-squared displacements.  A molecular crystal needs stiffer
+        springs than that estimate, which lets atoms of the non-interacting
+        reference wander into places the potential was never fitted to.
 
     Notes
     -----
@@ -181,6 +184,7 @@ class InputClass:
     equilibration_control: str = "nose-hoover"
     melting_cycle: bool = True
     temperature_high: float = 0.0
+    spring_constants: list[float] | None = None
     cores: int | None = 1
 
 
@@ -284,8 +288,19 @@ def BuildCalphySystem(
     )
 
 
-def _generate_random_string(length: str) -> str:
-    return "".join(random.choices(string.ascii_uppercase + string.digits, k=length))
+def _structure_file_stem(structure: Atoms, potential_name: str, length: int = 7) -> str:
+    """Name for a structure file: the same structure and potential give the same name."""
+    import hashlib
+
+    digest = hashlib.sha256(potential_name.encode())
+    for array in (
+        structure.numbers,
+        structure.positions,
+        structure.cell.array,
+        structure.pbc,
+    ):
+        digest.update(np.ascontiguousarray(array).tobytes())
+    return digest.hexdigest()[:length].upper()
 
 
 @contextlib.contextmanager
@@ -366,9 +381,16 @@ def _prepare_potential_and_structure(potential, structure, working_directory="."
     )
 
     from aiflow_nodes.atomistic.engine.lammps import get_usable_potential_by_name
+    from aiflow_nodes.PotentialNodes import resolve_potential
 
+    # A catalogue name, or an InputPotential that names local potential files.
     potential_name = potential
-    potential = get_usable_potential_by_name(potential_name=potential)
+    resolved = resolve_potential(potential)
+    if isinstance(resolved, str):
+        potential = get_usable_potential_by_name(potential_name=resolved)
+    else:
+        potential = resolved.iloc[0]
+        potential_name = str(potential["Name"])
 
     config = [str(line).strip() for line in potential["Config"]]
     style_lines = [line for line in config if line.startswith("pair_style")]
@@ -403,7 +425,9 @@ def _prepare_potential_and_structure(potential, structure, working_directory="."
 
     abs_wd = os.path.abspath(working_directory)
     os.makedirs(abs_wd, exist_ok=True)
-    file_name = os.path.join(abs_wd, _generate_random_string(7) + ".dat")
+    file_name = os.path.join(
+        abs_wd, _structure_file_stem(structure, potential_name) + ".dat"
+    )
     lmp_structure.write_file(file_name=file_name)
     return pair_style, pair_coeff, elements, masses, file_name
 
