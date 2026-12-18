@@ -17,6 +17,7 @@ from aiflow_nodes.atomistic.calculator.data import (
     InputCalcMD,
     InputCalcMinimize,
 )
+from aiflow_nodes.atomistic.engine.parallel import parallel_command  # staging
 from aiflow_nodes.PotentialNodes import InputPotential, resolve_potential  # staging
 
 
@@ -797,6 +798,28 @@ def CreateLammpsMinimizeInput(
     return io_bundle
 
 
+def _lammps_command(lmp_command, threads_per_core, io_bundle):
+    """(command, env) that runs LAMMPS on `threads_per_core` MPI ranks.
+
+    `lmp_command` names what to run (None, a binary such as `lmp_mpi`, or a
+    pyiron run script); the rank count always comes from `threads_per_core`,
+    which an executor injects (see `parallel.py`). With `lmp_command` None,
+    `ASE_LAMMPSRUN_COMMAND` is used if set, else `mpiexec -n N --oversubscribe
+    lmp_mpi`; a binary or launcher command gets `-in <input file>`.
+    """
+    command, env, notes = parallel_command(
+        lmp_command if lmp_command is not None else os.getenv("ASE_LAMMPSRUN_COMMAND"),
+        threads_per_core,
+        default="mpiexec -n {n} --oversubscribe lmp_mpi",
+        args=f"-in {io_bundle.lammps_input_filename}",
+        launcher="mpiexec -n {n} --oversubscribe",
+        what="lmp_command",
+    )
+    for note in notes:
+        print(note)
+    return command, {**os.environ, **env}
+
+
 @as_function_node
 def RunLammpsBase(
     io_bundle: LammpsIOBundle,
@@ -833,20 +856,13 @@ def RunLammpsBase(
 
     # Running
     if not debug:
-        if lmp_command is None:
-            lmp_command = (
-                os.getenv(
-                    "ASE_LAMMPSRUN_COMMAND",
-                    f"mpiexec -n {threads_per_core} --oversubscribe lmp_mpi",
-                )
-                + f" -in {io_bundle.lammps_input_filename}"
-            )
+        lmp_command, env = _lammps_command(lmp_command, threads_per_core, io_bundle)
         result = subprocess.run(
             lmp_command,
             cwd=io_bundle.working_directory,
             shell=True,
             text=True,
-            env=os.environ.copy(),
+            env=env,
             capture_output=True,
         )
         if result.returncode != 0:
@@ -899,14 +915,7 @@ def RunLammpsCalculation(
 
     # Running
     if not debug:
-        if lmp_command is None:
-            lmp_command = (
-                os.getenv(
-                    "ASE_LAMMPSRUN_COMMAND",
-                    f"mpiexec -n {threads_per_core} --oversubscribe lmp_mpi",
-                )
-                + f" -in {io_bundle.lammps_input_filename}"
-            )
+        lmp_command, env = _lammps_command(lmp_command, threads_per_core, io_bundle)
         # run_external, not subprocess.run: `shell=True` means the direct
         # child is /bin/sh and the MPI ranks are its children, so pressing Stop
         # has to kill the whole process group or lmp_mpi runs on regardless.
@@ -915,7 +924,7 @@ def RunLammpsCalculation(
         result = run_external(
             lmp_command,
             cwd=io_bundle.working_directory,
-            env=os.environ.copy(),
+            env=env,
             label=f"LAMMPS ({lmp_command})",
         )
         if result.returncode != 0:
