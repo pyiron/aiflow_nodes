@@ -68,7 +68,7 @@ def phonopy(
     if phonopy_parameters is None:
         phonopy_parameters = PhonopyParameters()
 
-    wf = Workflow(phonopy)
+    wf = Workflow("phonopy")
 
     wf.PhonopyObject = PhonopyObject(structure=structure)
     wf.GenerateSupercells = GenerateSupercells(
